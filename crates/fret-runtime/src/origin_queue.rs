@@ -1,4 +1,5 @@
-use crate::owner::{CodeOrigin, OwnerError};
+use crate::owner::CodeOrigin;
+use crate::restart::UserDispatchError;
 
 /// One queue drain split into work accepted by the current runtime and typed rejections.
 pub struct OriginDrain<T> {
@@ -28,12 +29,12 @@ impl<T> OriginDrain<T> {
 #[derive(Debug)]
 pub struct RejectedOrigin<T> {
     origin: CodeOrigin,
-    reason: OwnerError,
+    reason: UserDispatchError,
     item: T,
 }
 
 impl<T> RejectedOrigin<T> {
-    pub(crate) fn new(origin: CodeOrigin, reason: OwnerError, item: T) -> Self {
+    pub(crate) fn new(origin: CodeOrigin, reason: UserDispatchError, item: T) -> Self {
         Self {
             origin,
             reason,
@@ -45,7 +46,7 @@ impl<T> RejectedOrigin<T> {
         self.origin
     }
 
-    pub fn reason(&self) -> &OwnerError {
+    pub fn reason(&self) -> &UserDispatchError {
         &self.reason
     }
 

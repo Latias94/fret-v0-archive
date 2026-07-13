@@ -353,10 +353,12 @@ fn application_shutdown_drop_order(reverse_insertion: bool) -> Vec<&'static str>
         )
         .unwrap();
     }
-    let entity = app.new_entity(DropOrder {
-        label: "entity",
-        log: log.clone(),
-    });
+    let entity = app
+        .new_entity(DropOrder {
+            label: "entity",
+            log: log.clone(),
+        })
+        .unwrap();
 
     drop(app);
     drop(entity);
@@ -402,11 +404,13 @@ fn application_shutdown_continues_after_the_first_resource_drop_panic() {
         )
         .unwrap();
     }
-    let entity = app.new_entity(PanicDropOrder {
-        label: "entity",
-        log: log.clone(),
-        panic_on_drop: false,
-    });
+    let entity = app
+        .new_entity(PanicDropOrder {
+            label: "entity",
+            log: log.clone(),
+            panic_on_drop: false,
+        })
+        .unwrap();
 
     let panic = catch_unwind(AssertUnwindSafe(|| drop(app)));
 

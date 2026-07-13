@@ -1,11 +1,11 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
 use fret_runtime::application::Application;
 use fret_runtime::census::CodeCarrierKind;
 use fret_runtime::handler::{HandlerCategory, HandlerError, HandlerRoute, HandlerTarget};
-use fret_runtime::owner::{OwnerKind, OwnerState};
+use fret_runtime::owner::{OwnerError, OwnerState};
 
 #[test]
 fn handler_invocation_is_census_accounted_and_unwind_safe() {
@@ -46,20 +46,15 @@ fn handler_invocation_is_census_accounted_and_unwind_safe() {
 #[test]
 fn stale_handler_cannot_call_replacement_in_a_reused_slot() {
     let mut app = Application::new();
-    let first_owner = app
-        .create_owner(OwnerKind::Extension, Some(app.owner()))
-        .unwrap();
-    let first_origin = app.owner_origin(first_owner).unwrap();
+    let first_entity = app.new_entity(()).unwrap();
+    let first_origin = app.entity_origin(first_entity.id()).unwrap();
     let route = HandlerRoute::new(HandlerCategory::Command, HandlerTarget::Application);
     let stale = app.register_handler(first_origin, route, |_| {}).unwrap();
 
-    app.begin_owner_close(first_owner).unwrap();
-    app.finish_owner_close(first_owner).unwrap();
+    drop(first_entity);
 
-    let replacement_owner = app
-        .create_owner(OwnerKind::Extension, Some(app.owner()))
-        .unwrap();
-    let replacement_origin = app.owner_origin(replacement_owner).unwrap();
+    let replacement_entity = app.new_entity(()).unwrap();
+    let replacement_origin = app.entity_origin(replacement_entity.id()).unwrap();
     let replacement_calls = Rc::new(Cell::new(0));
     let calls = replacement_calls.clone();
     let replacement = app
@@ -109,7 +104,7 @@ fn foreign_handler_cannot_unregister_a_local_handler_with_the_same_slot() {
 #[test]
 fn handler_resolution_validates_category_and_target() {
     let mut app = Application::new();
-    let entity = app.new_entity(0_u32);
+    let entity = app.new_entity(0_u32).unwrap();
     let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Entity(entity.id()));
     let handler = app.register_handler(app.origin(), route, |_| {}).unwrap();
 
@@ -130,14 +125,14 @@ fn handler_resolution_validates_category_and_target() {
 #[test]
 fn closing_owner_rejects_registration_and_handler_entry() {
     let mut app = Application::new();
-    let owner = app
-        .create_owner(OwnerKind::Extension, Some(app.owner()))
-        .unwrap();
-    let origin = app.owner_origin(owner).unwrap();
+    let owner_entity = app.new_entity(()).unwrap();
+    let owner = app.entity_origin(owner_entity.id()).unwrap().owner();
+    let origin = app.entity_origin(owner_entity.id()).unwrap();
     let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
     let handler = app.register_handler(origin, route, |_| {}).unwrap();
 
-    app.begin_owner_close(owner).unwrap();
+    let active = app.begin_frame(origin, "closing owner test").unwrap();
+    drop(owner_entity);
     assert_eq!(app.owner_state(owner).unwrap(), OwnerState::Closing);
     assert!(matches!(
         app.register_handler(origin, route, |_| {}),
@@ -145,16 +140,17 @@ fn closing_owner_rejects_registration_and_handler_entry() {
     ));
     assert!(matches!(
         app.invoke_handler(handler, route),
-        Err(HandlerError::Owner(_))
+        Err(HandlerError::Owner(OwnerError::Closing { owner: actual })) if actual == owner
     ));
+    drop(active);
 }
 
 #[test]
 fn unregister_drops_captured_entities_without_holding_registry_borrow() {
     let mut app = Application::new();
-    let entity = app.new_entity(0_u32);
+    let entity = app.new_entity(0_u32).unwrap();
     let weak = entity.downgrade();
-    let retained = entity.clone();
+    let retained = entity.try_clone(&app).unwrap();
     let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
     let handler = app
         .register_handler(app.origin(), route, move |_| {
@@ -163,17 +159,17 @@ fn unregister_drops_captured_entities_without_holding_registry_borrow() {
         .unwrap();
 
     drop(entity);
-    assert!(weak.upgrade().is_some());
+    assert!(weak.upgrade(&app).unwrap().is_some());
     app.unregister_handler(handler).unwrap();
-    assert!(weak.upgrade().is_none());
+    assert!(weak.upgrade(&app).unwrap().is_none());
 }
 
 #[test]
 fn foreign_entity_id_never_resolves_as_a_local_handler_target() {
     let mut first = Application::new();
     let mut second = Application::new();
-    let _local = first.new_entity(0_u32);
-    let foreign = second.new_entity(0_u32);
+    let _local = first.new_entity(0_u32).unwrap();
+    let foreign = second.new_entity(0_u32).unwrap();
     let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Entity(foreign.id()));
 
     assert_eq!(
@@ -187,8 +183,8 @@ fn foreign_entity_id_never_resolves_as_a_local_handler_target() {
 #[test]
 fn handler_updates_an_entity_without_holding_the_registry_borrow() {
     let mut app = Application::new();
-    let entity = app.new_entity(1_u32);
-    let target = entity.clone();
+    let entity = app.new_entity(1_u32).unwrap();
+    let target = entity.try_clone(&app).unwrap();
     let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Entity(entity.id()));
     let handler = app
         .register_handler(app.origin(), route, move |cx| {
@@ -220,6 +216,33 @@ fn same_handler_reentry_returns_busy() {
 }
 
 #[test]
+fn handler_closing_its_owner_discards_the_taken_handler_and_reaps_the_owner() {
+    let mut app = Application::new();
+    let entity = app.new_entity(()).unwrap();
+    let origin = app.entity_origin(entity.id()).unwrap();
+    let owner = origin.owner();
+    let retained = Rc::new(RefCell::new(Some(entity.try_clone(&app).unwrap())));
+    let retained_in_handler = retained.clone();
+    let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
+    let handler = app
+        .register_handler(origin, route, move |_| {
+            retained_in_handler.borrow_mut().take();
+        })
+        .unwrap();
+    drop(entity);
+
+    assert!(matches!(
+        app.invoke_handler(handler, route),
+        Err(HandlerError::Owner(OwnerError::Closing { owner: actual })) if actual == owner
+    ));
+    assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 0);
+    assert!(matches!(
+        app.owner_state(owner),
+        Err(OwnerError::Stale { .. })
+    ));
+}
+
+#[test]
 fn handler_drop_panic_keeps_its_carrier_and_poisons_the_owner() {
     struct PanicOnDrop;
 
@@ -230,21 +253,17 @@ fn handler_drop_panic_keeps_its_carrier_and_poisons_the_owner() {
     }
 
     let mut app = Application::new();
-    let owner = app
-        .create_owner(OwnerKind::Extension, Some(app.owner()))
-        .unwrap();
-    let origin = app.owner_origin(owner).unwrap();
+    let owner_entity = app.new_entity(()).unwrap();
+    let owner = app.entity_origin(owner_entity.id()).unwrap().owner();
+    let origin = app.entity_origin(owner_entity.id()).unwrap();
     let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
     let captured = PanicOnDrop;
-    let handler = app
-        .register_handler(origin, route, move |_| {
-            let _ = &captured;
-        })
-        .unwrap();
+    app.register_handler(origin, route, move |_| {
+        let _ = &captured;
+    })
+    .unwrap();
 
-    let panic = catch_unwind(AssertUnwindSafe(|| {
-        let _ = app.unregister_handler(handler);
-    }));
+    let panic = catch_unwind(AssertUnwindSafe(|| drop(owner_entity)));
     assert!(panic.is_err());
     assert_eq!(app.owner_state(owner).unwrap(), OwnerState::Poisoned);
     assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 1);

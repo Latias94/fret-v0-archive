@@ -4,7 +4,7 @@ use fret_runtime::code_epoch::CodeEpoch;
 use fret_runtime::effect::Effect;
 use fret_runtime::entity::WeakEntity;
 use fret_runtime::handler::{HandlerCategory, HandlerCx, HandlerRoute, HandlerTarget};
-use fret_runtime::owner::{OwnerError, OwnerKind, OwnerState};
+use fret_runtime::owner::{OwnerError, OwnerState};
 use fret_runtime::{CommandId, Entity, UpdateCx};
 use static_assertions::assert_not_impl_any;
 use std::cell::{Cell, RefCell};
@@ -40,10 +40,14 @@ fn application_owns_originated_commands_and_effects() {
         .unwrap()
         .dispatch(
             &mut app,
-            |_, dispatched_origin, window, dispatched_command| {
+            |app, dispatched_origin, window, dispatched_command| {
                 assert_eq!(dispatched_origin, origin);
                 assert_eq!(window, None);
                 assert_eq!(dispatched_command, command);
+                assert_eq!(
+                    app.census().count(origin, CodeCarrierKind::ActiveExecution),
+                    1
+                );
             },
         )
         .unwrap();
@@ -57,9 +61,13 @@ fn application_owns_originated_commands_and_effects() {
         .into_iter()
         .next()
         .unwrap()
-        .dispatch(&mut app, |_, dispatched_origin, effect| {
+        .dispatch(&mut app, |app, dispatched_origin, effect| {
             assert_eq!(dispatched_origin, origin);
             assert!(matches!(effect, Effect::QuitApp));
+            assert_eq!(
+                app.census().count(origin, CodeCarrierKind::ActiveExecution),
+                1
+            );
         })
         .unwrap();
     assert_eq!(app.census().count(origin, CodeCarrierKind::OriginQueue), 0);
@@ -68,20 +76,16 @@ fn application_owns_originated_commands_and_effects() {
 #[test]
 fn command_and_effect_drain_rejects_a_closed_origin() {
     let mut app = Application::new();
-    let owner = app
-        .create_owner(OwnerKind::Extension, Some(app.owner()))
-        .unwrap();
-    let origin = app.owner_origin(owner).unwrap();
+    let owner_entity = app.new_entity(()).unwrap();
+    let owner = app.entity_origin(owner_entity.id()).unwrap().owner();
+    let origin = app.entity_origin(owner_entity.id()).unwrap();
 
     app.enqueue_command(origin, None, CommandId::from("extension.test"))
         .unwrap();
     app.emit_effect(origin, Effect::QuitApp).unwrap();
-    app.begin_owner_close(owner).unwrap();
+    drop(owner_entity);
 
-    assert!(matches!(
-        app.finish_owner_close(owner),
-        Err(OwnerError::ActiveCarriers { .. })
-    ));
+    assert_eq!(app.owner_state(owner).unwrap(), OwnerState::Closing);
 
     let commands = app.take_commands();
     assert!(commands.accepted().is_empty());
@@ -89,7 +93,8 @@ fn command_and_effect_drain_rejects_a_closed_origin() {
     assert_eq!(commands.rejected()[0].origin(), origin);
     assert!(matches!(
         commands.rejected()[0].reason(),
-        OwnerError::Closing { owner: rejected } if *rejected == owner
+        fret_runtime::UserDispatchError::Owner(OwnerError::Closing { owner: rejected })
+            if *rejected == owner
     ));
 
     let effects = app.take_effects();
@@ -98,16 +103,18 @@ fn command_and_effect_drain_rejects_a_closed_origin() {
     assert_eq!(effects.rejected()[0].origin(), origin);
     drop(commands);
     drop(effects);
-    app.finish_owner_close(owner).unwrap();
+    assert!(matches!(
+        app.owner_state(owner),
+        Err(OwnerError::Stale { .. })
+    ));
 }
 
 #[test]
 fn final_queue_dispatch_revalidates_origin_and_cannot_bypass_typed_rejection() {
     let mut app = Application::new();
-    let owner = app
-        .create_owner(OwnerKind::Extension, Some(app.owner()))
-        .unwrap();
-    let origin = app.owner_origin(owner).unwrap();
+    let owner_entity = app.new_entity(()).unwrap();
+    let owner = app.entity_origin(owner_entity.id()).unwrap().owner();
+    let origin = app.entity_origin(owner_entity.id()).unwrap();
     app.enqueue_command(origin, None, CommandId::from("extension.test"))
         .unwrap();
     app.emit_effect(origin, Effect::QuitApp).unwrap();
@@ -116,7 +123,7 @@ fn final_queue_dispatch_revalidates_origin_and_cannot_bypass_typed_rejection() {
     assert!(command_rejections.is_empty());
     assert!(effect_rejections.is_empty());
 
-    app.begin_owner_close(owner).unwrap();
+    drop(owner_entity);
     let command_called = Rc::new(Cell::new(false));
     let command_called_from_dispatch = command_called.clone();
     let command_rejection = commands
@@ -130,7 +137,8 @@ fn final_queue_dispatch_revalidates_origin_and_cannot_bypass_typed_rejection() {
     assert!(!command_called.get());
     assert!(matches!(
         command_rejection.reason(),
-        OwnerError::Closing { owner: rejected } if *rejected == owner
+        fret_runtime::UserDispatchError::Owner(OwnerError::Closing { owner: rejected })
+            if *rejected == owner
     ));
 
     let command_rejection = command_rejection
@@ -145,124 +153,46 @@ fn final_queue_dispatch_revalidates_origin_and_cannot_bypass_typed_rejection() {
         .unwrap_err();
     drop(command_rejection);
     drop(effect_rejection);
-    app.finish_owner_close(owner).unwrap();
+    assert!(matches!(
+        app.owner_state(owner),
+        Err(OwnerError::Stale { .. })
+    ));
 }
 
 #[test]
-fn entity_subtree_reaps_only_after_descendant_carriers_release() {
+fn entity_owner_reaps_only_after_active_carriers_release() {
     let mut app = Application::new();
-    let entity = app.new_entity(1_u32);
-    let entity_owner = app.entity_origin(entity.id()).unwrap().owner();
-    let child = app
-        .create_owner(OwnerKind::Extension, Some(entity_owner))
-        .unwrap();
-    let child_origin = app.owner_origin(child).unwrap();
-    let active = app.begin_frame(child_origin, "entity-child-frame").unwrap();
+    let entity = app.new_entity(1_u32).unwrap();
+    let entity_owner = app.entity_origin(entity.id()).unwrap();
+    let active = app.begin_frame(entity_owner, "entity-frame").unwrap();
 
     drop(entity);
 
-    assert_eq!(app.owner_state(entity_owner).unwrap(), OwnerState::Closing);
-    assert_eq!(app.owner_state(child).unwrap(), OwnerState::Closing);
+    assert_eq!(
+        app.owner_state(entity_owner.owner()).unwrap(),
+        OwnerState::Closing
+    );
     drop(active);
     assert!(matches!(
-        app.owner_state(entity_owner),
+        app.owner_state(entity_owner.owner()),
         Err(OwnerError::Stale { .. })
     ));
-    assert!(matches!(
-        app.owner_state(child),
-        Err(OwnerError::Stale { .. })
-    ));
-}
-
-#[test]
-fn closing_a_parent_atomically_fences_and_finishes_its_subtree() {
-    struct DropLabel {
-        label: &'static str,
-        order: Rc<RefCell<Vec<&'static str>>>,
-    }
-
-    impl Drop for DropLabel {
-        fn drop(&mut self) {
-            self.order.borrow_mut().push(self.label);
-        }
-    }
-
-    let mut app = Application::new();
-    let parent = app
-        .create_owner(OwnerKind::Extension, Some(app.owner()))
-        .unwrap();
-    let child = app
-        .create_owner(OwnerKind::Extension, Some(parent))
-        .unwrap();
-    let grandchild = app.create_owner(OwnerKind::Extension, Some(child)).unwrap();
-    let child_origin = app.owner_origin(child).unwrap();
-    let grandchild_origin = app.owner_origin(grandchild).unwrap();
-    let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
-    let order = Rc::new(RefCell::new(Vec::new()));
-    let child_capture = DropLabel {
-        label: "child",
-        order: order.clone(),
-    };
-    let child_handler = app
-        .register_handler(child_origin, route, move |_| {
-            let _ = &child_capture;
-        })
-        .unwrap();
-    let grandchild_capture = DropLabel {
-        label: "grandchild",
-        order: order.clone(),
-    };
-    let grandchild_handler = app
-        .register_handler(grandchild_origin, route, move |_| {
-            let _ = &grandchild_capture;
-        })
-        .unwrap();
-
-    app.begin_owner_close(parent).unwrap();
-
-    assert!(order.borrow().is_empty());
-    assert_eq!(app.owner_state(parent).unwrap(), OwnerState::Closing);
-    assert_eq!(app.owner_state(child).unwrap(), OwnerState::Closing);
-    assert_eq!(app.owner_state(grandchild).unwrap(), OwnerState::Closing);
-    assert!(matches!(
-        app.begin_frame(child_origin, "late-child-frame"),
-        Err(OwnerError::Closing { .. })
-    ));
-    assert!(matches!(
-        app.create_owner(OwnerKind::Extension, Some(grandchild)),
-        Err(OwnerError::Closing { .. })
-    ));
-    assert!(app.invoke_handler(child_handler, route).is_err());
-    assert!(app.invoke_handler(grandchild_handler, route).is_err());
-
-    app.finish_owner_close(parent).unwrap();
-    assert_eq!(&*order.borrow(), &["grandchild", "child"]);
-    for owner in [parent, child, grandchild] {
-        assert!(matches!(
-            app.owner_state(owner),
-            Err(OwnerError::Stale { .. })
-        ));
-    }
 }
 
 #[test]
 fn owner_close_and_generation_reuse_leave_old_identity_stale() {
     let mut app = Application::new();
-    let first = app
-        .create_owner(OwnerKind::Extension, Some(app.owner()))
-        .unwrap();
-    app.begin_owner_close(first).unwrap();
-    app.finish_owner_close(first).unwrap();
-
-    let replacement = app
-        .create_owner(OwnerKind::Extension, Some(app.owner()))
-        .unwrap();
+    let first_entity = app.new_entity(()).unwrap();
+    let first = app.entity_origin(first_entity.id()).unwrap().owner();
+    drop(first_entity);
+    let replacement_entity = app.new_entity(()).unwrap();
+    let replacement = app.entity_origin(replacement_entity.id()).unwrap().owner();
     assert_ne!(first, replacement);
     assert!(matches!(
-        app.owner_origin(first),
+        app.owner_state(first),
         Err(OwnerError::Stale { .. })
     ));
-    assert!(app.owner_origin(replacement).is_ok());
+    assert_eq!(app.owner_state(replacement), Ok(OwnerState::Open));
 }
 
 #[test]
@@ -271,7 +201,7 @@ fn application_owns_the_root_owner_and_initial_epoch() {
 
     assert_eq!(app.code_epoch(), CodeEpoch::initial());
     assert_eq!(app.owner_state(app.owner()).unwrap(), OwnerState::Open);
-    assert_eq!(app.owner_origin(app.owner()).unwrap(), app.origin());
+    assert_eq!(app.origin().owner(), app.owner());
 }
 
 #[test]
@@ -280,11 +210,11 @@ fn dropping_application_invalidates_all_entity_handles() {
     let strong;
     {
         let mut app = Application::new();
-        strong = app.new_entity(1_u32);
+        strong = app.new_entity(1_u32).unwrap();
         weak = strong.downgrade();
     }
 
-    assert!(weak.upgrade().is_none());
+    assert!(weak.upgrade(&Application::new()).unwrap().is_none());
     drop(strong);
 }
 
@@ -296,7 +226,9 @@ fn foreign_owner_origin_is_never_accepted_by_another_application() {
     assert_ne!(first.owner(), second.owner());
     assert!(matches!(
         first.emit_effect(second.origin(), Effect::QuitApp),
-        Err(OwnerError::Stale { .. })
+        Err(fret_runtime::UserDispatchError::Owner(
+            OwnerError::Stale { .. }
+        ))
     ));
 }
 
@@ -317,10 +249,12 @@ fn application_drop_releases_handlers_before_entity_state() {
     let entity_handle;
     {
         let mut app = Application::new();
-        entity_handle = app.new_entity(DropOrder {
-            label: "entity",
-            order: order.clone(),
-        });
+        entity_handle = app
+            .new_entity(DropOrder {
+                label: "entity",
+                order: order.clone(),
+            })
+            .unwrap();
         let captured = DropOrder {
             label: "handler",
             order: order.clone(),
@@ -360,11 +294,13 @@ fn application_drop_continues_after_a_user_destructor_panics() {
     let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
     let panic = catch_unwind(AssertUnwindSafe(|| {
         let mut app = Application::new();
-        let _entity = app.new_entity(DropProbe {
-            label: "entity",
-            order: order.clone(),
-            panic: false,
-        });
+        let _entity = app
+            .new_entity(DropProbe {
+                label: "entity",
+                order: order.clone(),
+                panic: false,
+            })
+            .unwrap();
         let first = DropProbe {
             label: "first-handler",
             order: order.clone(),
@@ -410,10 +346,9 @@ fn owner_close_continues_dropping_handlers_after_the_first_panic() {
     }
 
     let mut app = Application::new();
-    let owner = app
-        .create_owner(OwnerKind::Extension, Some(app.owner()))
-        .unwrap();
-    let origin = app.owner_origin(owner).unwrap();
+    let owner_entity = app.new_entity(()).unwrap();
+    let owner = app.entity_origin(owner_entity.id()).unwrap().owner();
+    let origin = app.entity_origin(owner_entity.id()).unwrap();
     let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
     let drops = Rc::new(Cell::new(0));
     for panic in [true, false] {
@@ -427,10 +362,7 @@ fn owner_close_continues_dropping_handlers_after_the_first_panic() {
         .unwrap();
     }
 
-    app.begin_owner_close(owner).unwrap();
-    let panic = catch_unwind(AssertUnwindSafe(|| {
-        let _ = app.finish_owner_close(owner);
-    }));
+    let panic = catch_unwind(AssertUnwindSafe(|| drop(owner_entity)));
     assert!(panic.is_err());
     assert_eq!(drops.get(), 2);
     assert_eq!(app.owner_state(owner).unwrap(), OwnerState::Poisoned);

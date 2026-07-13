@@ -21,7 +21,7 @@ impl PlatformFilter {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Binding {
     pub platform: PlatformFilter,
     pub sequence: Vec<KeyChord>,
@@ -29,7 +29,7 @@ pub struct Binding {
     pub command: Option<CommandId>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DefaultKeybinding {
     pub platform: PlatformFilter,
     pub sequence: Vec<KeyChord>,
@@ -46,7 +46,7 @@ impl DefaultKeybinding {
     }
 }
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Keymap {
     pub(super) bindings: Vec<Binding>,
 }

@@ -1,0 +1,53 @@
+use crate::extension::ExtensionRestartReason;
+use crate::owner::OwnerError;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RuntimeGate {
+    Open,
+    ExtensionClosing,
+    RestartPending(RuntimeRestartReason),
+}
+
+/// The first irreversible runtime failure that requires a supervised restart.
+///
+/// The runtime preserves the first reason so diagnostics remain stable while teardown continues.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum RuntimeRestartReason {
+    Extension(ExtensionRestartReason),
+}
+
+impl From<ExtensionRestartReason> for RuntimeRestartReason {
+    fn from(reason: ExtensionRestartReason) -> Self {
+        Self::Extension(reason)
+    }
+}
+
+/// A user-code or typed-state operation rejected while the runtime is not dispatchable.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum RuntimeEntryError {
+    #[error("runtime user dispatch is closed while an Extension graph commits")]
+    ExtensionClosing,
+    #[error("runtime user dispatch is closed because a supervised restart is pending: {reason:?}")]
+    RestartPending { reason: RuntimeRestartReason },
+}
+
+impl RuntimeEntryError {
+    pub fn restart_reason(&self) -> Option<&RuntimeRestartReason> {
+        match self {
+            Self::ExtensionClosing => None,
+            Self::RestartPending { reason } => Some(reason),
+        }
+    }
+}
+
+/// Failure to enter or enqueue user-owned runtime work.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum UserDispatchError {
+    #[error(transparent)]
+    Runtime(#[from] RuntimeEntryError),
+    #[error(transparent)]
+    Owner(#[from] OwnerError),
+}

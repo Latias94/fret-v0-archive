@@ -3,6 +3,7 @@ use crate::census::Census;
 use crate::code_registry::{CodeRegistry, CodeSlotId};
 use crate::entity::{Entity, EntityError, EntityId, UpdateCx};
 use crate::owner::{CodeOrigin, OwnerError};
+use crate::restart::RuntimeEntryError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -58,6 +59,8 @@ impl HandlerId {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum HandlerError {
+    #[error(transparent)]
+    Runtime(#[from] RuntimeEntryError),
     #[error("handler {handler:?} is stale")]
     Stale { handler: HandlerId },
     #[error("handler is already executing")]
@@ -68,6 +71,8 @@ pub enum HandlerError {
     TargetMismatch,
     #[error("handler target is stale")]
     TargetStale,
+    #[error("Extension-owned handlers are controlled by their Extension activation capability")]
+    ExtensionCapabilityRequired,
     #[error(transparent)]
     Owner(#[from] OwnerError),
 }

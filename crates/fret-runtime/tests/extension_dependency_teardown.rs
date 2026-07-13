@@ -1,0 +1,513 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use fret_runtime::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
+use fret_runtime::{
+    Application, Cascade, ContributionId, ContributionMode, Extension, ExtensionContributionKind,
+    ExtensionError, ExtensionId, ExtensionManifest, ExtensionPoint, ExtensionPointCardinality,
+    ExtensionPointId, ExtensionRegistrar, ExtensionScopeTarget, ExtensionVersion, Resource,
+    ResourceId, ResourceRetention, ResourceSchema, ResourceScopes,
+};
+use serde::{Deserialize, Serialize};
+
+const EXTENSION_A: ExtensionId = ExtensionId::from_u128(0xa);
+const EXTENSION_B: ExtensionId = ExtensionId::from_u128(0xb);
+const EXTENSION_C: ExtensionId = ExtensionId::from_u128(0xc);
+const EXTENSION_D: ExtensionId = ExtensionId::from_u128(0xd);
+const POINT_OWNER: ContributionId = ContributionId::from_u128(0x501);
+const PANELS: ExtensionPoint<PanelDescriptor> = ExtensionPoint::new(
+    ExtensionPointId::from_u128(0x502),
+    "test-panels",
+    1,
+    ResourceScopes::APP,
+    ExtensionPointCardinality::Multiple,
+);
+const EXCLUSIVE_PANEL: ExtensionPoint<PanelDescriptor> = ExtensionPoint::new(
+    ExtensionPointId::from_u128(0x503),
+    "test-exclusive-panel",
+    1,
+    ResourceScopes::APP,
+    ExtensionPointCardinality::Exclusive,
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct PanelDescriptor {
+    name: String,
+}
+
+struct DropRecord {
+    name: &'static str,
+    order: Rc<RefCell<Vec<&'static str>>>,
+}
+
+impl Drop for DropRecord {
+    fn drop(&mut self) {
+        self.order.borrow_mut().push(self.name);
+    }
+}
+
+fn resource(id: u128, name: &'static str) -> Resource<DropRecord> {
+    Resource::new(
+        ResourceId::from_u128(id),
+        name,
+        ResourceSchema::new(name, 1),
+        ResourceScopes::APP,
+        ResourceRetention::Transient,
+    )
+}
+
+fn manifest(id: ExtensionId, name: &'static str, priority: i32) -> ExtensionManifest {
+    ExtensionManifest::new(id, name, ExtensionVersion::new(1, 0, 0)).priority(priority)
+}
+
+fn finish(
+    manifest: ExtensionManifest,
+    configure: impl FnOnce(&mut ExtensionRegistrar),
+) -> Extension {
+    let mut registrar = ExtensionRegistrar::new(manifest).unwrap();
+    configure(&mut registrar);
+    registrar.finish()
+}
+
+#[test]
+fn uninstall_without_cascade_names_dependents_and_mutates_nothing() {
+    let mut app = Application::new();
+    let extension_a = finish(manifest(EXTENSION_A, "extension-a", 0), |_| {});
+    let extension_b = finish(
+        manifest(EXTENSION_B, "extension-b", 0).required_dependency(EXTENSION_A),
+        |_| {},
+    );
+    app.install_extensions(vec![extension_b, extension_a])
+        .unwrap();
+    let before = app.extension_graph_fingerprint();
+    let revision = app.extension_graph_revision();
+
+    let error = app.uninstall_extension(EXTENSION_A).unwrap_err();
+
+    assert_eq!(
+        error,
+        ExtensionError::ActiveDependents {
+            extension: EXTENSION_A,
+            dependents: vec![EXTENSION_B],
+        }
+    );
+    assert_eq!(app.extension_graph_fingerprint(), before);
+    assert_eq!(app.extension_graph_revision(), revision);
+}
+
+#[test]
+fn retained_extension_point_entries_revalidate_their_provider_origin_on_decode() {
+    let mut app = Application::new();
+    let scope = app.app_scope();
+    let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar.extension_point(POINT_OWNER, PANELS).unwrap();
+        registrar
+            .contribute(
+                ContributionId::from_u128(0x505),
+                ExtensionScopeTarget::App,
+                PANELS,
+                0,
+                ContributionMode::Multiple,
+                &PanelDescriptor {
+                    name: "panel".to_owned(),
+                },
+            )
+            .unwrap();
+    });
+    app.install_extension(extension).unwrap();
+    let entry = app
+        .extension_point_contributions(scope, PANELS)
+        .unwrap()
+        .pop()
+        .unwrap();
+
+    assert!(entry.decode(&Application::new()).is_err());
+    let decoded = entry.decode(&app).unwrap();
+    assert_eq!(decoded.as_ref().name, "panel");
+    assert_eq!(
+        app.census().count(
+            entry.origin(),
+            fret_runtime::census::CodeCarrierKind::ActiveExecution
+        ),
+        1
+    );
+    drop(decoded);
+    assert_eq!(
+        app.census().count(
+            entry.origin(),
+            fret_runtime::census::CodeCarrierKind::ActiveExecution
+        ),
+        0
+    );
+    app.uninstall_extension(EXTENSION_A).unwrap();
+    assert!(entry.decode(&app).is_err());
+}
+
+#[test]
+fn cascade_tears_down_reverse_topology_and_restores_empty_fingerprint() {
+    let order = Rc::new(RefCell::new(Vec::new()));
+    let mut app = Application::new();
+    let initial = app.extension_graph_fingerprint();
+    let extension_a = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .provide_resource(
+                ContributionId::from_u128(0x510),
+                ExtensionScopeTarget::App,
+                resource(0x610, "resource-a"),
+                DropRecord {
+                    name: "a",
+                    order: order.clone(),
+                },
+            )
+            .unwrap();
+    });
+    let extension_b = finish(
+        manifest(EXTENSION_B, "extension-b", 0).required_dependency(EXTENSION_A),
+        |registrar| {
+            registrar
+                .provide_resource(
+                    ContributionId::from_u128(0x511),
+                    ExtensionScopeTarget::App,
+                    resource(0x611, "resource-b"),
+                    DropRecord {
+                        name: "b",
+                        order: order.clone(),
+                    },
+                )
+                .unwrap();
+            registrar
+                .declare_owned_capability(
+                    ContributionId::from_u128(0x513),
+                    ExtensionContributionKind::Handler,
+                )
+                .unwrap();
+        },
+    );
+    let extension_c = finish(
+        manifest(EXTENSION_C, "extension-c", 0).required_dependency(EXTENSION_B),
+        |registrar| {
+            registrar
+                .provide_resource(
+                    ContributionId::from_u128(0x512),
+                    ExtensionScopeTarget::App,
+                    resource(0x612, "resource-c"),
+                    DropRecord {
+                        name: "c",
+                        order: order.clone(),
+                    },
+                )
+                .unwrap();
+        },
+    );
+    let mut commit = app
+        .install_extensions(vec![extension_c, extension_a, extension_b])
+        .unwrap();
+    let activation_a = commit.take_activation(EXTENSION_A).unwrap();
+    let activation_b = commit.take_activation(EXTENSION_B).unwrap();
+    let activation_c = commit.take_activation(EXTENSION_C).unwrap();
+    let owners = [
+        activation_a.owner(),
+        activation_b.owner(),
+        activation_c.owner(),
+    ];
+    let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
+    let handler = app
+        .activate_extension(activation_b, |cx| {
+            cx.register_handler(ContributionId::from_u128(0x513), route, |_| {})
+        })
+        .unwrap();
+    app.take_resource_changes();
+
+    app.uninstall_extension_cascade(EXTENSION_A, Cascade::Dependents)
+        .unwrap();
+
+    assert_eq!(&*order.borrow(), &["c", "b", "a"]);
+    assert_eq!(app.extension_graph_fingerprint(), initial);
+    assert_eq!(app.take_resource_changes().len(), 3);
+    assert!(app.invoke_handler(handler, route).is_err());
+    for owner in owners {
+        assert_eq!(app.census().owner_total(owner), 0);
+    }
+
+    let extension_a = finish(manifest(EXTENSION_A, "extension-a-v2", 0), |_| {});
+    let extension_b = finish(
+        manifest(EXTENSION_B, "extension-b-v2", 0).required_dependency(EXTENSION_A),
+        |registrar| {
+            registrar
+                .declare_owned_capability(
+                    ContributionId::from_u128(0x513),
+                    ExtensionContributionKind::Handler,
+                )
+                .unwrap();
+        },
+    );
+    let mut commit = app
+        .install_extensions(vec![extension_b, extension_a])
+        .unwrap();
+    let activation = commit.take_activation(EXTENSION_B).unwrap();
+    let activation_owner = activation.owner();
+    let replacement_handler = app
+        .activate_extension(activation, |cx| {
+            cx.register_handler(ContributionId::from_u128(0x513), route, |_| {})
+        })
+        .unwrap();
+    app.invoke_handler(replacement_handler, route).unwrap();
+    app.uninstall_extension_cascade(EXTENSION_A, Cascade::Dependents)
+        .unwrap();
+    assert_eq!(app.census().owner_total(activation_owner), 0);
+}
+
+#[test]
+fn typed_multi_provider_point_order_is_independent_of_batch_input_order() {
+    fn extensions() -> [Extension; 4] {
+        let extension_a = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+            registrar.extension_point(POINT_OWNER, PANELS).unwrap();
+            registrar
+                .contribute(
+                    ContributionId::from_u128(0x51f),
+                    ExtensionScopeTarget::App,
+                    PANELS,
+                    10,
+                    ContributionMode::Multiple,
+                    &PanelDescriptor {
+                        name: "a-low-id".to_owned(),
+                    },
+                )
+                .unwrap();
+            registrar
+                .contribute(
+                    ContributionId::from_u128(0x520),
+                    ExtensionScopeTarget::App,
+                    PANELS,
+                    10,
+                    ContributionMode::Multiple,
+                    &PanelDescriptor {
+                        name: "a-high-id".to_owned(),
+                    },
+                )
+                .unwrap();
+            registrar
+                .contribute(
+                    ContributionId::from_u128(0x523),
+                    ExtensionScopeTarget::App,
+                    PANELS,
+                    20,
+                    ContributionMode::Multiple,
+                    &PanelDescriptor {
+                        name: "a-high-priority".to_owned(),
+                    },
+                )
+                .unwrap();
+        });
+        let extension_b = finish(
+            manifest(EXTENSION_B, "extension-b", 20).required_dependency(EXTENSION_A),
+            |registrar| {
+                registrar
+                    .contribute(
+                        ContributionId::from_u128(0x521),
+                        ExtensionScopeTarget::App,
+                        PANELS,
+                        0,
+                        ContributionMode::Multiple,
+                        &PanelDescriptor {
+                            name: "b".to_owned(),
+                        },
+                    )
+                    .unwrap();
+            },
+        );
+        let extension_c = finish(
+            manifest(EXTENSION_C, "extension-c", 10).required_dependency(EXTENSION_A),
+            |registrar| {
+                registrar
+                    .contribute(
+                        ContributionId::from_u128(0x522),
+                        ExtensionScopeTarget::App,
+                        PANELS,
+                        0,
+                        ContributionMode::Multiple,
+                        &PanelDescriptor {
+                            name: "c".to_owned(),
+                        },
+                    )
+                    .unwrap();
+            },
+        );
+        let extension_d = finish(
+            manifest(EXTENSION_D, "extension-d", 20).required_dependency(EXTENSION_A),
+            |registrar| {
+                registrar
+                    .contribute(
+                        ContributionId::from_u128(0x524),
+                        ExtensionScopeTarget::App,
+                        PANELS,
+                        0,
+                        ContributionMode::Multiple,
+                        &PanelDescriptor {
+                            name: "d".to_owned(),
+                        },
+                    )
+                    .unwrap();
+            },
+        );
+        [extension_a, extension_b, extension_c, extension_d]
+    }
+
+    fn install_and_read(order: [usize; 4]) -> Vec<(ExtensionId, ContributionId, String)> {
+        let mut extensions: Vec<Option<Extension>> = extensions().into_iter().map(Some).collect();
+        let batch = order.map(|index| {
+            extensions[index]
+                .take()
+                .expect("each batch index must be unique")
+        });
+        let mut app = Application::new();
+        let scope = app.app_scope();
+        app.install_extensions(batch.into()).unwrap();
+        app.extension_point_contributions(scope, PANELS)
+            .unwrap()
+            .into_iter()
+            .map(|entry| {
+                (
+                    entry.provider(),
+                    entry.contribution(),
+                    entry.decode(&app).unwrap().as_ref().name.clone(),
+                )
+            })
+            .collect()
+    }
+
+    let forward = install_and_read([0, 1, 2, 3]);
+    let reverse = install_and_read([3, 2, 1, 0]);
+    let names: Vec<_> = forward.iter().map(|(_, _, name)| name.as_str()).collect();
+
+    assert_eq!(forward, reverse);
+    assert_eq!(
+        names,
+        ["a-high-priority", "a-low-id", "a-high-id", "b", "d", "c",]
+    );
+    assert_eq!(
+        forward
+            .iter()
+            .map(|(provider, _, _)| *provider)
+            .collect::<Vec<_>>(),
+        [
+            EXTENSION_A,
+            EXTENSION_A,
+            EXTENSION_A,
+            EXTENSION_B,
+            EXTENSION_D,
+            EXTENSION_C,
+        ]
+    );
+}
+
+#[test]
+fn exclusive_point_override_replaces_visibility_and_uninstall_restores_provider() {
+    let mut app = Application::new();
+    let scope = app.app_scope();
+    let extension_a = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .extension_point(POINT_OWNER, EXCLUSIVE_PANEL)
+            .unwrap();
+        registrar
+            .contribute(
+                ContributionId::from_u128(0x530),
+                ExtensionScopeTarget::App,
+                EXCLUSIVE_PANEL,
+                0,
+                ContributionMode::Exclusive,
+                &PanelDescriptor {
+                    name: "a".to_owned(),
+                },
+            )
+            .unwrap();
+    });
+    app.install_extension(extension_a).unwrap();
+    let mut visible = app
+        .extension_point_contributions(scope, EXCLUSIVE_PANEL)
+        .unwrap();
+    assert_eq!(visible.len(), 1);
+    assert_eq!(visible[0].decode(&app).unwrap().as_ref().name, "a");
+    let retained_a = visible.pop().unwrap();
+
+    let extension_b = finish(
+        manifest(EXTENSION_B, "extension-b", 0).required_dependency(EXTENSION_A),
+        |registrar| {
+            registrar
+                .contribute(
+                    ContributionId::from_u128(0x531),
+                    ExtensionScopeTarget::App,
+                    EXCLUSIVE_PANEL,
+                    0,
+                    ContributionMode::Override {
+                        provider: EXTENSION_A,
+                    },
+                    &PanelDescriptor {
+                        name: "b".to_owned(),
+                    },
+                )
+                .unwrap();
+        },
+    );
+    app.install_extension(extension_b).unwrap();
+    let visible = app
+        .extension_point_contributions(scope, EXCLUSIVE_PANEL)
+        .unwrap();
+    assert_eq!(visible.len(), 1);
+    assert_eq!(visible[0].provider(), EXTENSION_B);
+    assert_eq!(visible[0].decode(&app).unwrap().as_ref().name, "b");
+    assert!(matches!(
+        retained_a.decode(&app),
+        Err(fret_runtime::ExtensionPointDecodeError::Point(
+            fret_runtime::ExtensionPointError::EntryUnavailable { .. }
+        ))
+    ));
+
+    app.uninstall_extension(EXTENSION_B).unwrap();
+    let visible = app
+        .extension_point_contributions(scope, EXCLUSIVE_PANEL)
+        .unwrap();
+    assert_eq!(visible.len(), 1);
+    assert_eq!(visible[0].provider(), EXTENSION_A);
+    assert_eq!(visible[0].decode(&app).unwrap().as_ref().name, "a");
+}
+
+#[test]
+fn dependency_cycle_is_rejected_before_any_owner_or_point_is_visible() {
+    let mut app = Application::new();
+    let before = app.extension_graph_fingerprint();
+    let extension_a = finish(
+        manifest(EXTENSION_A, "extension-a", 0).required_dependency(EXTENSION_B),
+        |_| {},
+    );
+    let extension_b = finish(
+        manifest(EXTENSION_B, "extension-b", 0).required_dependency(EXTENSION_A),
+        |_| {},
+    );
+
+    let rejected = app
+        .install_extensions(vec![extension_b, extension_a])
+        .unwrap_err();
+
+    assert!(matches!(
+        rejected.reason(),
+        ExtensionError::DependencyCycle { extensions }
+            if extensions == &[EXTENSION_A, EXTENSION_B]
+    ));
+    assert_eq!(app.extension_graph_fingerprint(), before);
+}
+
+#[test]
+fn optional_dependency_does_not_block_provider_uninstall() {
+    let mut app = Application::new();
+    let extension_a = finish(manifest(EXTENSION_A, "extension-a", 0), |_| {});
+    let extension_b = finish(
+        manifest(EXTENSION_B, "extension-b", 0).optional_dependency(EXTENSION_A),
+        |_| {},
+    );
+    app.install_extensions(vec![extension_b, extension_a])
+        .unwrap();
+
+    app.uninstall_extension(EXTENSION_A).unwrap();
+    assert_eq!(app.extension_graph_fingerprint().extension_count(), 1);
+}

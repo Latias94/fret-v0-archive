@@ -29,7 +29,7 @@ impl ResourceSlotId {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct OwnedResourceDescriptor {
     pub(crate) id: ResourceId,
     pub(crate) diagnostic_name: Arc<str>,
@@ -61,9 +61,17 @@ impl OwnedResourceDescriptor {
     }
 }
 
+pub(crate) struct ErasedResourceInsert<'a> {
+    pub(crate) scope: ScopeId,
+    pub(crate) kind: ScopeKind,
+    pub(crate) descriptor: &'a OwnedResourceDescriptor,
+    pub(crate) type_id: TypeId,
+}
+
 struct DeclarationRecord {
     descriptor: OwnedResourceDescriptor,
     type_id: TypeId,
+    providers: usize,
 }
 
 struct StoredResource {
@@ -179,6 +187,75 @@ impl ResourceStore {
         self.validate_declaration(resource)
     }
 
+    pub(crate) fn validate_extension_batch(
+        &self,
+        departing_owners: &HashSet<OwnerId>,
+        inserts: &[ErasedResourceInsert<'_>],
+    ) -> Result<(), ResourceError> {
+        let mut staged_bindings = HashSet::new();
+        let mut staged_declarations: HashMap<ResourceId, (&OwnedResourceDescriptor, TypeId)> =
+            HashMap::new();
+        for insert in inserts {
+            let descriptor = insert.descriptor;
+            if descriptor.id.is_nil()
+                || descriptor.diagnostic_name.trim().is_empty()
+                || descriptor.schema_name.trim().is_empty()
+                || descriptor.schema_version == 0
+                || descriptor.scopes.is_empty()
+            {
+                return Err(ResourceError::InvalidDeclaration {
+                    resource: descriptor.id,
+                });
+            }
+            if !descriptor.scopes.allows(insert.kind) {
+                return Err(ResourceError::ScopeNotAllowed {
+                    resource: descriptor.id,
+                    scope: insert.scope,
+                    kind: insert.kind,
+                });
+            }
+            if !staged_bindings.insert((insert.scope, descriptor.id)) {
+                return Err(ResourceError::DuplicateProvider {
+                    resource: descriptor.id,
+                    scope: insert.scope,
+                });
+            }
+            if let Some((existing, existing_type)) =
+                staged_declarations.insert(descriptor.id, (descriptor, insert.type_id))
+                && (existing != descriptor || existing_type != insert.type_id)
+            {
+                return Err(ResourceError::DeclarationConflict {
+                    resource: descriptor.id,
+                });
+            }
+            if let Some(slot) = self.by_binding.get(&(insert.scope, descriptor.id)) {
+                let entry = self
+                    .entries
+                    .get(*slot)
+                    .expect("a Resource binding index must reference a live entry");
+                if !departing_owners.contains(&entry.origin.owner()) {
+                    return Err(ResourceError::DuplicateProvider {
+                        resource: descriptor.id,
+                        scope: insert.scope,
+                    });
+                }
+            }
+            let live_outside_departing = self.entries.values().any(|entry| {
+                entry.descriptor.id == descriptor.id
+                    && !departing_owners.contains(&entry.origin.owner())
+            });
+            if live_outside_departing
+                && let Some(existing) = self.declarations.get(&descriptor.id)
+                && (existing.descriptor != *descriptor || existing.type_id != insert.type_id)
+            {
+                return Err(ResourceError::DeclarationConflict {
+                    resource: descriptor.id,
+                });
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn insert<T: 'static>(
         &mut self,
         scope: ScopeId,
@@ -188,12 +265,25 @@ impl ResourceStore {
         carrier: CarrierId,
     ) -> ResourceSlotId {
         let descriptor = OwnedResourceDescriptor::from_resource(resource);
-        self.declarations
-            .entry(resource.id())
-            .or_insert_with(|| DeclarationRecord {
-                descriptor: descriptor.clone(),
-                type_id: TypeId::of::<T>(),
-            });
+        self.assert_insert_compatible(scope, &descriptor, TypeId::of::<T>());
+        match self.declarations.get_mut(&resource.id()) {
+            Some(declaration) if declaration.providers == 0 => {
+                declaration.descriptor = descriptor.clone();
+                declaration.type_id = TypeId::of::<T>();
+                declaration.providers = 1;
+            }
+            Some(declaration) => declaration.providers += 1,
+            None => {
+                self.declarations.insert(
+                    resource.id(),
+                    DeclarationRecord {
+                        descriptor: descriptor.clone(),
+                        type_id: TypeId::of::<T>(),
+                        providers: 1,
+                    },
+                );
+            }
+        }
         let slot = self.entries.insert(StoredResource {
             descriptor,
             type_id: TypeId::of::<T>(),
@@ -212,6 +302,56 @@ impl ResourceStore {
             .insert(slot);
         let id = ResourceSlotId::new(self.runtime, slot);
         self.mark_changed(id, resource.id(), scope, 1);
+        id
+    }
+
+    pub(crate) fn insert_erased(
+        &mut self,
+        scope: ScopeId,
+        descriptor: OwnedResourceDescriptor,
+        type_id: TypeId,
+        origin: CodeOrigin,
+        value: Box<dyn Any>,
+        carrier: CarrierId,
+    ) -> ResourceSlotId {
+        self.assert_insert_compatible(scope, &descriptor, type_id);
+        match self.declarations.get_mut(&descriptor.id) {
+            Some(declaration) if declaration.providers == 0 => {
+                declaration.descriptor = descriptor.clone();
+                declaration.type_id = type_id;
+                declaration.providers = 1;
+            }
+            Some(declaration) => declaration.providers += 1,
+            None => {
+                self.declarations.insert(
+                    descriptor.id,
+                    DeclarationRecord {
+                        descriptor: descriptor.clone(),
+                        type_id,
+                        providers: 1,
+                    },
+                );
+            }
+        }
+        let resource = descriptor.id;
+        let slot = self.entries.insert(StoredResource {
+            descriptor,
+            type_id,
+            scope,
+            origin,
+            revision: 1,
+            value: Some(value),
+            carrier,
+            poisoned: false,
+        });
+        self.by_binding.insert((scope, resource), slot);
+        self.by_scope.entry(scope).or_default().insert(slot);
+        self.by_owner
+            .entry(origin.owner())
+            .or_default()
+            .insert(slot);
+        let id = ResourceSlotId::new(self.runtime, slot);
+        self.mark_changed(id, resource, scope, 1);
         id
     }
 
@@ -531,6 +671,30 @@ impl ResourceStore {
         Ok(())
     }
 
+    fn assert_insert_compatible(
+        &self,
+        scope: ScopeId,
+        descriptor: &OwnedResourceDescriptor,
+        type_id: TypeId,
+    ) {
+        assert!(
+            !self.by_binding.contains_key(&(scope, descriptor.id)),
+            "validated Resource insertion must not replace a live scope binding"
+        );
+        if let Some(existing) = self.declarations.get(&descriptor.id)
+            && existing.providers > 0
+        {
+            assert_eq!(
+                existing.type_id, type_id,
+                "validated Resource insertion cannot change type while providers remain"
+            );
+            assert_eq!(
+                existing.descriptor, *descriptor,
+                "validated Resource insertion cannot change schema while providers remain"
+            );
+        }
+    }
+
     fn validate_entry_type<T: 'static>(
         entry: &StoredResource,
         resource: Resource<T>,
@@ -602,6 +766,18 @@ impl ResourceStore {
         self.by_binding.remove(&(entry.scope, entry.descriptor.id));
         Self::remove_index_slot(&mut self.by_scope, entry.scope, slot.slot);
         Self::remove_index_slot(&mut self.by_owner, entry.origin.owner(), slot.slot);
+        let declaration = self
+            .declarations
+            .get_mut(&entry.descriptor.id)
+            .expect("a live Resource entry must have a declaration record");
+        assert!(
+            declaration.providers > 0,
+            "a live Resource entry must have a positive declaration provider count"
+        );
+        declaration.providers -= 1;
+        if declaration.providers == 0 {
+            self.declarations.remove(&entry.descriptor.id);
+        }
         Some(entry)
     }
 

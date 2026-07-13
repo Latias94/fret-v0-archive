@@ -1,0 +1,1125 @@
+use std::cell::Cell;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
+
+use fret_core::{KeyCode, Modifiers};
+use fret_runtime::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
+use fret_runtime::keymap::{Binding, PlatformFilter};
+use fret_runtime::menu::{Menu, MenuRole};
+use fret_runtime::resource::{ResourceError, ScopeKey, WorkspaceClosePolicy};
+use fret_runtime::{
+    Application, CommandId, CommandMeta, ContributionId, ContributionMode, Extension,
+    ExtensionError, ExtensionId, ExtensionManifest, ExtensionPoint, ExtensionPointCardinality,
+    ExtensionPointId, ExtensionRegistrar, ExtensionRestartReason, ExtensionScopeTarget,
+    ExtensionStageError, ExtensionVersion, ExtensionVersionReq, KeyChord, Resource, ResourceId,
+    ResourceRetention, ResourceSchema, ResourceScopes,
+};
+use serde::{Deserialize, Serialize};
+
+const EXTENSION_A: ExtensionId = ExtensionId::from_u128(0xa);
+const EXTENSION_B: ExtensionId = ExtensionId::from_u128(0xb);
+const COMMAND_CONTRIBUTION: ContributionId = ContributionId::from_u128(0x101);
+const RESOURCE_CONTRIBUTION: ContributionId = ContributionId::from_u128(0x102);
+const COUNTER: Resource<Counter> = Resource::new(
+    ResourceId::from_u128(0x200),
+    "extension-test-counter",
+    ResourceSchema::new("extension-test-counter", 1),
+    ResourceScopes::APP,
+    ResourceRetention::Transient,
+);
+const WORKSPACE_COUNTER: Resource<Counter> = Resource::new(
+    ResourceId::from_u128(0x201),
+    "extension-workspace-counter",
+    ResourceSchema::new("extension-workspace-counter", 1),
+    ResourceScopes::WORKSPACE,
+    ResourceRetention::Transient,
+);
+const WINDOW_COUNTER: Resource<Counter> = Resource::new(
+    ResourceId::from_u128(0x202),
+    "extension-window-counter",
+    ResourceSchema::new("extension-window-counter", 1),
+    ResourceScopes::WINDOW,
+    ResourceRetention::Transient,
+);
+const WINDOW_POINT: ExtensionPoint<PointPayload> = ExtensionPoint::new(
+    ExtensionPointId::from_u128(0x203),
+    "extension-window-point",
+    1,
+    ResourceScopes::WINDOW,
+    ExtensionPointCardinality::Multiple,
+);
+const WORKSPACE_POINT: ExtensionPoint<PointPayload> = ExtensionPoint::new(
+    ExtensionPointId::from_u128(0x204),
+    "extension-workspace-point",
+    1,
+    ResourceScopes::WORKSPACE,
+    ExtensionPointCardinality::Multiple,
+);
+
+#[derive(Debug, PartialEq, Eq)]
+struct Counter(u32);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct PointPayload {
+    label: String,
+}
+
+struct DropProbe(Rc<Cell<u32>>);
+
+impl Drop for DropProbe {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() + 1);
+    }
+}
+
+struct PanicHandlerDrop;
+
+impl Drop for PanicHandlerDrop {
+    fn drop(&mut self) {
+        panic!("injected activation cleanup panic");
+    }
+}
+
+fn manifest(id: ExtensionId, name: &'static str, version: u16) -> ExtensionManifest {
+    ExtensionManifest::new(id, name, ExtensionVersion::new(1, version, 0))
+}
+
+fn finish(
+    manifest: ExtensionManifest,
+    configure: impl FnOnce(&mut ExtensionRegistrar),
+) -> Extension {
+    let mut registrar = ExtensionRegistrar::new(manifest).unwrap();
+    configure(&mut registrar);
+    registrar.finish()
+}
+
+fn keymap(command: &'static str) -> Binding {
+    Binding {
+        platform: PlatformFilter::All,
+        sequence: vec![KeyChord::new(
+            KeyCode::KeyK,
+            Modifiers {
+                ctrl: true,
+                ..Modifiers::default()
+            },
+        )],
+        when: None,
+        command: Some(CommandId::from(command)),
+    }
+}
+
+fn menu(title: &'static str, role: MenuRole) -> Menu {
+    Menu {
+        title: title.into(),
+        role: Some(role),
+        mnemonic: None,
+        items: Vec::new(),
+    }
+}
+
+#[test]
+fn conflicting_batch_is_invisible_to_every_live_surface() {
+    let mut app = Application::new();
+    let scope = app.app_scope();
+    let before = app.extension_graph_fingerprint();
+    let revision = app.extension_graph_revision();
+
+    let extension_a = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .provide_resource(
+                RESOURCE_CONTRIBUTION,
+                ExtensionScopeTarget::App,
+                COUNTER,
+                Counter(1),
+            )
+            .unwrap();
+        registrar
+            .command(
+                COMMAND_CONTRIBUTION,
+                CommandId::from("test.shared"),
+                CommandMeta::new("A"),
+                ContributionMode::Exclusive,
+            )
+            .unwrap();
+    });
+    let extension_b = finish(manifest(EXTENSION_B, "extension-b", 0), |registrar| {
+        registrar
+            .command(
+                ContributionId::from_u128(0x201),
+                CommandId::from("test.shared"),
+                CommandMeta::new("B"),
+                ContributionMode::Exclusive,
+            )
+            .unwrap();
+    });
+
+    let rejected = app
+        .install_extensions(vec![extension_a, extension_b])
+        .unwrap_err();
+    assert!(matches!(
+        rejected.reason(),
+        ExtensionError::ExclusiveConflict { .. }
+    ));
+    assert_eq!(rejected.extensions().len(), 2);
+    assert_eq!(app.extension_graph_fingerprint(), before);
+    assert_eq!(app.extension_graph_revision(), revision);
+    assert!(
+        app.extension_command(&CommandId::from("test.shared"))
+            .is_none()
+    );
+    assert_eq!(
+        app.read_optional_resource(scope, COUNTER, |counter| counter.0)
+            .unwrap(),
+        None
+    );
+    assert!(app.take_resource_changes().is_empty());
+}
+
+#[test]
+fn duplicate_active_extension_id_is_rejected_without_revision_change() {
+    let mut app = Application::new();
+    let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |_| {});
+    app.install_extension(extension).unwrap();
+    let fingerprint = app.extension_graph_fingerprint();
+    let revision = app.extension_graph_revision();
+
+    let duplicate = finish(manifest(EXTENSION_A, "extension-a-v2", 1), |_| {});
+    let rejected = app.install_extension(duplicate).unwrap_err();
+
+    assert_eq!(
+        rejected.reason(),
+        &ExtensionError::DuplicateExtension {
+            extension: EXTENSION_A,
+        }
+    );
+    assert_eq!(app.extension_graph_fingerprint(), fingerprint);
+    assert_eq!(app.extension_graph_revision(), revision);
+}
+
+#[test]
+fn one_provider_cannot_repeat_an_exclusive_identity() {
+    let mut app = Application::new();
+    let before = app.extension_graph_fingerprint();
+    let revision = app.extension_graph_revision();
+    let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        for (contribution, title) in [
+            (ContributionId::from_u128(0x105), "First"),
+            (ContributionId::from_u128(0x106), "Second"),
+        ] {
+            registrar
+                .command(
+                    contribution,
+                    CommandId::from("test.repeated"),
+                    CommandMeta::new(title),
+                    ContributionMode::Exclusive,
+                )
+                .unwrap();
+        }
+    });
+
+    let rejected = app.install_extension(extension).unwrap_err();
+
+    assert!(matches!(
+        rejected.reason(),
+        ExtensionError::ContributionIdentityConflict {
+            identity,
+        } if matches!(
+            identity.as_ref(),
+            fret_runtime::ExtensionConflictIdentity::Command(command)
+                if command.as_str() == "test.repeated"
+        )
+    ));
+    assert_eq!(app.extension_graph_fingerprint(), before);
+    assert_eq!(app.extension_graph_revision(), revision);
+    assert!(
+        app.extension_command(&CommandId::from("test.repeated"))
+            .is_none()
+    );
+}
+
+#[test]
+fn empty_and_duplicate_batch_fail_without_graph_or_revision_change() {
+    let mut app = Application::new();
+    let before = app.extension_graph_fingerprint();
+    let revision = app.extension_graph_revision();
+
+    let empty = app.install_extensions(Vec::<Extension>::new()).unwrap_err();
+    assert_eq!(empty.reason(), &ExtensionError::EmptyBatch);
+    assert!(empty.into_extensions().is_empty());
+
+    let first = finish(manifest(EXTENSION_A, "extension-a", 0), |_| {});
+    let duplicate = finish(manifest(EXTENSION_A, "extension-a-again", 0), |_| {});
+    let rejected = app.install_extensions(vec![first, duplicate]).unwrap_err();
+    assert_eq!(
+        rejected.reason(),
+        &ExtensionError::DuplicateExtension {
+            extension: EXTENSION_A,
+        }
+    );
+    assert_eq!(rejected.into_extensions().len(), 2);
+    assert_eq!(app.extension_graph_fingerprint(), before);
+    assert_eq!(app.extension_graph_revision(), revision);
+}
+
+#[test]
+fn dependency_version_and_runtime_contract_mismatches_are_atomic() {
+    let mut app = Application::new();
+    let before = app.extension_graph_fingerprint();
+    let revision = app.extension_graph_revision();
+
+    let provider = finish(manifest(EXTENSION_A, "provider", 0), |_| {});
+    let dependent = finish(
+        manifest(EXTENSION_B, "dependent", 0).required_dependency_version(
+            EXTENSION_A,
+            ExtensionVersionReq::AtLeast(ExtensionVersion::new(2, 0, 0)),
+        ),
+        |_| {},
+    );
+    let rejected = app
+        .install_extensions(vec![dependent, provider])
+        .unwrap_err();
+    assert_eq!(
+        rejected.reason(),
+        &ExtensionError::DependencyVersionMismatch {
+            extension: EXTENSION_B,
+            dependency: EXTENSION_A,
+        }
+    );
+    assert_eq!(rejected.into_extensions().len(), 2);
+
+    let incompatible = finish(
+        manifest(EXTENSION_A, "incompatible", 0).runtime_contract(2, 2),
+        |_| {},
+    );
+    let rejected = app.install_extension(incompatible).unwrap_err();
+    assert_eq!(
+        rejected.reason(),
+        &ExtensionError::RuntimeContractMismatch {
+            extension: EXTENSION_A,
+        }
+    );
+    assert_eq!(rejected.into_extensions().len(), 1);
+    assert_eq!(app.extension_graph_fingerprint(), before);
+    assert_eq!(app.extension_graph_revision(), revision);
+}
+
+#[test]
+fn optional_dependencies_allow_absence_but_reject_an_incompatible_present_provider() {
+    let mut app = Application::new();
+    let optional = finish(
+        manifest(EXTENSION_B, "optional-consumer", 0).optional_dependency_version(
+            EXTENSION_A,
+            ExtensionVersionReq::AtLeast(ExtensionVersion::new(2, 0, 0)),
+        ),
+        |_| {},
+    );
+    app.install_extension(optional).unwrap();
+    app.uninstall_extension(EXTENSION_B).unwrap();
+
+    let provider = finish(manifest(EXTENSION_A, "provider", 0), |_| {});
+    let optional = finish(
+        manifest(EXTENSION_B, "optional-consumer", 0).optional_dependency_version(
+            EXTENSION_A,
+            ExtensionVersionReq::AtLeast(ExtensionVersion::new(2, 0, 0)),
+        ),
+        |_| {},
+    );
+    let rejected = app
+        .install_extensions(vec![optional, provider])
+        .unwrap_err();
+    assert_eq!(
+        rejected.reason(),
+        &ExtensionError::DependencyVersionMismatch {
+            extension: EXTENSION_B,
+            dependency: EXTENSION_A,
+        }
+    );
+}
+
+#[test]
+fn optional_dependency_does_not_grant_override_authority() {
+    let mut app = Application::new();
+    let provider = finish(manifest(EXTENSION_A, "provider", 0), |registrar| {
+        registrar
+            .command(
+                ContributionId::from_u128(0x280),
+                CommandId::from("test.optional-override"),
+                CommandMeta::new("Provider"),
+                ContributionMode::Exclusive,
+            )
+            .unwrap();
+    });
+    let consumer = finish(
+        manifest(EXTENSION_B, "consumer", 0).optional_dependency(EXTENSION_A),
+        |registrar| {
+            registrar
+                .command(
+                    ContributionId::from_u128(0x281),
+                    CommandId::from("test.optional-override"),
+                    CommandMeta::new("Consumer"),
+                    ContributionMode::Override {
+                        provider: EXTENSION_A,
+                    },
+                )
+                .unwrap();
+        },
+    );
+
+    let rejected = app
+        .install_extensions(vec![provider, consumer])
+        .unwrap_err();
+    assert!(matches!(
+        rejected.reason(),
+        ExtensionError::InvalidOverride {
+            provider: EXTENSION_A,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn explicit_override_is_one_commit_and_uninstall_restores_the_prior_provider() {
+    let mut app = Application::new();
+    let initial = app.extension_graph_fingerprint();
+    let extension_a = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .command(
+                COMMAND_CONTRIBUTION,
+                CommandId::from("test.shared"),
+                CommandMeta::new("A"),
+                ContributionMode::Exclusive,
+            )
+            .unwrap();
+    });
+    app.install_extension(extension_a).unwrap();
+    let after_a = app.extension_graph_revision();
+
+    let extension_b = finish(
+        manifest(EXTENSION_B, "extension-b", 0).required_dependency(EXTENSION_A),
+        |registrar| {
+            registrar
+                .command(
+                    ContributionId::from_u128(0x301),
+                    CommandId::from("test.shared"),
+                    CommandMeta::new("B"),
+                    ContributionMode::Override {
+                        provider: EXTENSION_A,
+                    },
+                )
+                .unwrap();
+        },
+    );
+    app.install_extension(extension_b).unwrap();
+    assert_eq!(app.extension_graph_revision(), after_a + 1);
+    assert_eq!(
+        app.extension_command(&CommandId::from("test.shared"))
+            .unwrap()
+            .metadata()
+            .title
+            .as_ref(),
+        "B"
+    );
+
+    app.uninstall_extension(EXTENSION_B).unwrap();
+    assert_eq!(
+        app.extension_command(&CommandId::from("test.shared"))
+            .unwrap()
+            .metadata()
+            .title
+            .as_ref(),
+        "A"
+    );
+    app.uninstall_extension(EXTENSION_A).unwrap();
+    assert_eq!(app.extension_graph_fingerprint(), initial);
+}
+
+#[test]
+fn undeclared_override_is_rejected_before_any_provider_changes() {
+    let mut app = Application::new();
+    let extension_a = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .command(
+                COMMAND_CONTRIBUTION,
+                CommandId::from("test.shared"),
+                CommandMeta::new("A"),
+                ContributionMode::Exclusive,
+            )
+            .unwrap();
+    });
+    app.install_extension(extension_a).unwrap();
+    let before = app.extension_graph_fingerprint();
+    let revision = app.extension_graph_revision();
+    let extension_b = finish(manifest(EXTENSION_B, "extension-b", 0), |registrar| {
+        registrar
+            .command(
+                ContributionId::from_u128(0x302),
+                CommandId::from("test.shared"),
+                CommandMeta::new("B"),
+                ContributionMode::Override {
+                    provider: EXTENSION_A,
+                },
+            )
+            .unwrap();
+    });
+
+    let rejected = app.install_extension(extension_b).unwrap_err();
+    assert!(matches!(
+        rejected.reason(),
+        ExtensionError::InvalidOverride {
+            provider: EXTENSION_A,
+            ..
+        }
+    ));
+    assert_eq!(app.extension_graph_fingerprint(), before);
+    assert_eq!(app.extension_graph_revision(), revision);
+    assert_eq!(
+        app.extension_command(&CommandId::from("test.shared"))
+            .unwrap()
+            .provider(),
+        EXTENSION_A
+    );
+}
+
+#[test]
+fn keymap_and_menu_overrides_publish_only_the_winner_then_restore_the_provider() {
+    let mut app = Application::new();
+    let extension_a = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .keymap_binding(
+                ContributionId::from_u128(0x310),
+                0,
+                keymap("test.command-a"),
+                ContributionMode::Exclusive,
+            )
+            .unwrap();
+        registrar
+            .menu(
+                ContributionId::from_u128(0x311),
+                0,
+                menu("File", MenuRole::File),
+                ContributionMode::Exclusive,
+            )
+            .unwrap();
+    });
+    app.install_extension(extension_a).unwrap();
+    let extension_b = finish(
+        manifest(EXTENSION_B, "extension-b", 0).required_dependency(EXTENSION_A),
+        |registrar| {
+            registrar
+                .keymap_binding(
+                    ContributionId::from_u128(0x312),
+                    0,
+                    keymap("test.command-b"),
+                    ContributionMode::Override {
+                        provider: EXTENSION_A,
+                    },
+                )
+                .unwrap();
+            registrar
+                .menu(
+                    ContributionId::from_u128(0x313),
+                    0,
+                    menu("File", MenuRole::File),
+                    ContributionMode::Override {
+                        provider: EXTENSION_A,
+                    },
+                )
+                .unwrap();
+        },
+    );
+    app.install_extension(extension_b).unwrap();
+
+    let keymaps = app.extension_keymap_entries();
+    assert_eq!(keymaps.len(), 1);
+    assert_eq!(keymaps[0].provider(), EXTENSION_B);
+    assert_eq!(
+        keymaps[0].binding().command.as_ref().unwrap().as_str(),
+        "test.command-b"
+    );
+    let menus = app.extension_menu_entries();
+    assert_eq!(menus.len(), 1);
+    assert_eq!(menus[0].provider(), EXTENSION_B);
+
+    app.uninstall_extension(EXTENSION_B).unwrap();
+    let keymaps = app.extension_keymap_entries();
+    assert_eq!(keymaps.len(), 1);
+    assert_eq!(keymaps[0].provider(), EXTENSION_A);
+    assert_eq!(
+        keymaps[0].binding().command.as_ref().unwrap().as_str(),
+        "test.command-a"
+    );
+    let menus = app.extension_menu_entries();
+    assert_eq!(menus.len(), 1);
+    assert_eq!(menus[0].provider(), EXTENSION_A);
+}
+
+#[test]
+fn keymap_and_menu_conflicts_fail_as_one_invisible_batch() {
+    let mut app = Application::new();
+    let before = app.extension_graph_fingerprint();
+    let revision = app.extension_graph_revision();
+    let extension_a = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .keymap_binding(
+                ContributionId::from_u128(0x320),
+                0,
+                keymap("test.command-a"),
+                ContributionMode::Exclusive,
+            )
+            .unwrap();
+        registrar
+            .menu(
+                ContributionId::from_u128(0x321),
+                0,
+                menu("File", MenuRole::File),
+                ContributionMode::Exclusive,
+            )
+            .unwrap();
+    });
+    let extension_b = finish(manifest(EXTENSION_B, "extension-b", 0), |registrar| {
+        registrar
+            .keymap_binding(
+                ContributionId::from_u128(0x322),
+                0,
+                keymap("test.command-b"),
+                ContributionMode::Exclusive,
+            )
+            .unwrap();
+        registrar
+            .menu(
+                ContributionId::from_u128(0x323),
+                0,
+                menu("File", MenuRole::File),
+                ContributionMode::Exclusive,
+            )
+            .unwrap();
+    });
+
+    let rejected = app
+        .install_extensions(vec![extension_b, extension_a])
+        .unwrap_err();
+    assert!(matches!(
+        rejected.reason(),
+        ExtensionError::ExclusiveConflict { .. }
+    ));
+    assert_eq!(app.extension_graph_fingerprint(), before);
+    assert_eq!(app.extension_graph_revision(), revision);
+    assert!(app.extension_keymap_entries().is_empty());
+    assert!(app.extension_menu_entries().is_empty());
+}
+
+#[test]
+fn staging_panic_has_no_application_capability_or_live_effect() {
+    let app = Application::new();
+    let before = app.extension_graph_fingerprint();
+    let staged = catch_unwind(AssertUnwindSafe(|| {
+        let mut registrar =
+            ExtensionRegistrar::new(manifest(EXTENSION_A, "extension-a", 0)).unwrap();
+        registrar
+            .command(
+                COMMAND_CONTRIBUTION,
+                CommandId::from("test.never-visible"),
+                CommandMeta::new("Never visible"),
+                ContributionMode::Exclusive,
+            )
+            .unwrap();
+        panic!("staging failed");
+    }));
+
+    assert!(staged.is_err());
+    assert_eq!(app.extension_graph_fingerprint(), before);
+    assert!(
+        app.extension_command(&CommandId::from("test.never-visible"))
+            .is_none()
+    );
+}
+
+#[test]
+fn invalid_manifest_fails_before_any_typed_resource_can_be_staged() {
+    let invalid = ExtensionManifest::new(
+        ExtensionId::from_u128(0),
+        "invalid",
+        ExtensionVersion::new(1, 0, 0),
+    );
+    assert!(ExtensionRegistrar::new(invalid).is_err());
+}
+
+#[test]
+fn rejected_resource_batch_returns_typed_value_for_retry_and_one_final_drop() {
+    const DROP_RESOURCE: Resource<DropProbe> = Resource::transient(
+        ResourceId::from_u128(0x210),
+        "drop-probe",
+        ResourceScopes::WORKSPACE,
+    );
+    let drops = Rc::new(Cell::new(0));
+    let mut app = Application::new();
+    let missing_target = ExtensionScopeTarget::Workspace(ScopeKey::from_u128(0xdead));
+    let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .provide_resource(
+                RESOURCE_CONTRIBUTION,
+                missing_target,
+                DROP_RESOURCE,
+                DropProbe(drops.clone()),
+            )
+            .unwrap();
+    });
+
+    let rejected = app.install_extension(extension).unwrap_err();
+    assert_eq!(drops.get(), 0);
+    assert!(matches!(
+        rejected.reason(),
+        ExtensionError::Resource(ResourceError::Scope(_))
+    ));
+    let extension = rejected
+        .into_extensions()
+        .pop()
+        .expect("the rejected typed Extension must be returned to its caller");
+    let workspace = app
+        .create_workspace_scope(ScopeKey::from_u128(0xdead), "late-workspace")
+        .unwrap();
+    app.install_extension(extension).unwrap();
+    assert_eq!(drops.get(), 0);
+    app.uninstall_extension(EXTENSION_A).unwrap();
+    assert_eq!(drops.get(), 1);
+    app.close_workspace_scope(workspace, WorkspaceClosePolicy::CloseWindows)
+        .unwrap();
+}
+
+#[test]
+fn invalid_local_contribution_does_not_reserve_its_identity() {
+    use fret_runtime::keymap::{Binding, PlatformFilter};
+
+    let mut registrar = ExtensionRegistrar::new(manifest(EXTENSION_A, "extension-a", 0)).unwrap();
+    let invalid = Binding {
+        platform: PlatformFilter::All,
+        sequence: Vec::new(),
+        when: None,
+        command: Some(CommandId::from("test.command")),
+    };
+    assert!(matches!(
+        registrar.keymap_binding(
+            COMMAND_CONTRIBUTION,
+            0,
+            invalid,
+            ContributionMode::Exclusive,
+        ),
+        Err(ExtensionStageError::InvalidKeymapBinding { .. })
+    ));
+    registrar
+        .command(
+            COMMAND_CONTRIBUTION,
+            CommandId::from("test.command"),
+            CommandMeta::new("Command"),
+            ContributionMode::Exclusive,
+        )
+        .unwrap();
+}
+
+#[test]
+fn public_resource_removal_cannot_desynchronize_an_extension_graph() {
+    let mut app = Application::new();
+    let scope = app.app_scope();
+    let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .provide_resource(
+                RESOURCE_CONTRIBUTION,
+                ExtensionScopeTarget::App,
+                COUNTER,
+                Counter(7),
+            )
+            .unwrap();
+    });
+    app.install_extension(extension).unwrap();
+    let fingerprint = app.extension_graph_fingerprint();
+
+    assert_eq!(
+        app.remove_resource(scope, COUNTER),
+        Err(ResourceError::ExtensionOwned {
+            resource: COUNTER.id(),
+        })
+    );
+    assert_eq!(app.extension_graph_fingerprint(), fingerprint);
+    assert_eq!(
+        app.read_resource(scope, COUNTER, |counter| counter.0)
+            .unwrap(),
+        7
+    );
+}
+
+#[test]
+fn exact_scope_contribution_uses_stable_target_and_must_be_uninstalled_before_scope_close() {
+    let mut app = Application::new();
+    let workspace_key = ScopeKey::from_u128(0x220);
+    let workspace = app
+        .create_workspace_scope(workspace_key, "workspace")
+        .unwrap();
+    let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .provide_resource(
+                RESOURCE_CONTRIBUTION,
+                ExtensionScopeTarget::Workspace(workspace_key),
+                WORKSPACE_COUNTER,
+                Counter(9),
+            )
+            .unwrap();
+    });
+    app.install_extension(extension).unwrap();
+
+    assert_eq!(
+        app.close_workspace_scope(
+            workspace,
+            fret_runtime::resource::WorkspaceClosePolicy::CloseWindows,
+        ),
+        Err(ResourceError::ExtensionContributions { scope: workspace })
+    );
+    app.uninstall_extension(EXTENSION_A).unwrap();
+    app.close_workspace_scope(
+        workspace,
+        fret_runtime::resource::WorkspaceClosePolicy::CloseWindows,
+    )
+    .unwrap();
+}
+
+#[test]
+fn rejected_exact_window_resource_close_leaves_the_window_open() {
+    let mut app = Application::new();
+    let window_key = ScopeKey::from_u128(0x221);
+    let window = app.create_window_scope(window_key, "window", None).unwrap();
+    let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .provide_resource(
+                RESOURCE_CONTRIBUTION,
+                ExtensionScopeTarget::Window(window_key),
+                WINDOW_COUNTER,
+                Counter(11),
+            )
+            .unwrap();
+    });
+    app.install_extension(extension).unwrap();
+
+    assert_eq!(
+        app.close_window_scope(window),
+        Err(ResourceError::ExtensionContributions { scope: window })
+    );
+    assert_eq!(
+        app.read_resource(window, WINDOW_COUNTER, |counter| counter.0)
+            .unwrap(),
+        11
+    );
+    app.reattach_window_scope(window, None).unwrap();
+
+    app.uninstall_extension(EXTENSION_A).unwrap();
+    app.close_window_scope(window).unwrap();
+}
+
+#[test]
+fn rejected_window_point_workspace_close_leaves_every_scope_open() {
+    let mut app = Application::new();
+    let workspace_key = ScopeKey::from_u128(0x222);
+    let window_key = ScopeKey::from_u128(0x223);
+    let workspace = app
+        .create_workspace_scope(workspace_key, "workspace")
+        .unwrap();
+    let window = app
+        .create_window_scope(window_key, "window", Some(workspace))
+        .unwrap();
+    let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .extension_point(ContributionId::from_u128(0x224), WINDOW_POINT)
+            .unwrap();
+        registrar
+            .contribute(
+                ContributionId::from_u128(0x225),
+                ExtensionScopeTarget::Window(window_key),
+                WINDOW_POINT,
+                0,
+                ContributionMode::Multiple,
+                &PointPayload {
+                    label: "window".to_owned(),
+                },
+            )
+            .unwrap();
+    });
+    app.install_extension(extension).unwrap();
+
+    assert_eq!(
+        app.close_workspace_scope(workspace, WorkspaceClosePolicy::CloseWindows),
+        Err(ResourceError::ExtensionContributions { scope: window })
+    );
+    assert_eq!(app.window_workspace(window).unwrap(), Some(workspace));
+    app.reattach_window_scope(window, Some(workspace)).unwrap();
+
+    app.uninstall_extension(EXTENSION_A).unwrap();
+    app.close_workspace_scope(workspace, WorkspaceClosePolicy::CloseWindows)
+        .unwrap();
+}
+
+#[test]
+fn rejected_workspace_point_detach_leaves_window_attachment_unchanged() {
+    let mut app = Application::new();
+    let workspace_key = ScopeKey::from_u128(0x226);
+    let window_key = ScopeKey::from_u128(0x227);
+    let workspace = app
+        .create_workspace_scope(workspace_key, "workspace")
+        .unwrap();
+    let window = app
+        .create_window_scope(window_key, "window", Some(workspace))
+        .unwrap();
+    let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .extension_point(ContributionId::from_u128(0x228), WORKSPACE_POINT)
+            .unwrap();
+        registrar
+            .contribute(
+                ContributionId::from_u128(0x229),
+                ExtensionScopeTarget::Workspace(workspace_key),
+                WORKSPACE_POINT,
+                0,
+                ContributionMode::Multiple,
+                &PointPayload {
+                    label: "workspace".to_owned(),
+                },
+            )
+            .unwrap();
+    });
+    app.install_extension(extension).unwrap();
+
+    assert_eq!(
+        app.close_workspace_scope(workspace, WorkspaceClosePolicy::DetachWindows),
+        Err(ResourceError::ExtensionContributions { scope: workspace })
+    );
+    assert_eq!(app.window_workspace(window).unwrap(), Some(workspace));
+    assert_eq!(app.attached_windows(workspace).unwrap(), vec![window]);
+    app.reattach_window_scope(window, Some(workspace)).unwrap();
+
+    app.uninstall_extension(EXTENSION_A).unwrap();
+    app.close_workspace_scope(workspace, WorkspaceClosePolicy::DetachWindows)
+        .unwrap();
+    assert_eq!(app.window_workspace(window).unwrap(), None);
+    app.close_window_scope(window).unwrap();
+}
+
+#[test]
+fn extension_handler_activation_requires_a_declared_single_use_capability() {
+    let mut app = Application::new();
+    let handler_contribution = ContributionId::from_u128(0x230);
+    let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .declare_owned_capability(
+                handler_contribution,
+                fret_runtime::ExtensionContributionKind::Handler,
+            )
+            .unwrap();
+    });
+    let mut commit = app.install_extension(extension).unwrap();
+    let activation = commit
+        .take_activation(EXTENSION_A)
+        .expect("a fresh install opens one exact Extension generation");
+    let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
+
+    let handler = app
+        .activate_extension(activation, |cx| {
+            let handler = cx.register_handler(handler_contribution, route, |_| {})?;
+            assert!(
+                cx.register_handler(handler_contribution, route, |_| {})
+                    .is_err()
+            );
+            assert!(
+                cx.register_handler(ContributionId::from_u128(0x231), route, |_| {})
+                    .is_err()
+            );
+            Ok(handler)
+        })
+        .unwrap();
+    app.uninstall_extension(EXTENSION_A).unwrap();
+    assert!(app.invoke_handler(handler, route).is_err());
+}
+
+#[test]
+fn activation_error_removes_partial_handlers_and_closes_user_dispatch() {
+    let mut app = Application::new();
+    let handler_contribution = ContributionId::from_u128(0x238);
+    let undeclared_contribution = ContributionId::from_u128(0x239);
+    let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .declare_owned_capability(
+                handler_contribution,
+                fret_runtime::ExtensionContributionKind::Handler,
+            )
+            .unwrap();
+    });
+    let mut commit = app.install_extension(extension).unwrap();
+    let activation = commit.take_activation(EXTENSION_A).unwrap();
+    let owner = activation.owner();
+    let registered = Cell::new(None);
+    let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
+
+    let result = app.activate_extension(activation, |cx| {
+        registered.set(Some(cx.register_handler(
+            handler_contribution,
+            route,
+            |_| {},
+        )?));
+        cx.register_handler(undeclared_contribution, route, |_| {})
+            .map(|_| ())
+    });
+
+    assert!(matches!(
+        result,
+        Err(fret_runtime::ExtensionActivationError::Extension(
+            ExtensionError::CapabilityNotDeclared { contribution, .. }
+        )) if contribution == undeclared_contribution
+    ));
+    assert!(!app.user_dispatch_open());
+    assert_eq!(
+        app.extension_restart_reason(),
+        Some(ExtensionRestartReason::ActivationFailed {
+            extension: EXTENSION_A
+        })
+    );
+    assert_eq!(app.census().owner_total(owner), 0);
+    assert!(matches!(
+        app.invoke_handler(registered.get().unwrap(), route),
+        Err(fret_runtime::handler::HandlerError::Runtime(_))
+    ));
+}
+
+#[test]
+fn activation_panic_removes_partial_handlers_before_resuming_unwind() {
+    let mut app = Application::new();
+    let handler_contribution = ContributionId::from_u128(0x23a);
+    let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .declare_owned_capability(
+                handler_contribution,
+                fret_runtime::ExtensionContributionKind::Handler,
+            )
+            .unwrap();
+    });
+    let mut commit = app.install_extension(extension).unwrap();
+    let activation = commit.take_activation(EXTENSION_A).unwrap();
+    let owner = activation.owner();
+    let registered = Cell::new(None);
+    let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
+
+    let panic = catch_unwind(AssertUnwindSafe(|| {
+        let _: Result<(), fret_runtime::ExtensionActivationError> =
+            app.activate_extension(activation, |cx| {
+                registered.set(Some(cx.register_handler(
+                    handler_contribution,
+                    route,
+                    |_| {},
+                )?));
+                panic!("activation panic");
+            });
+    }));
+
+    assert!(panic.is_err());
+    assert!(!app.user_dispatch_open());
+    assert_eq!(
+        app.extension_restart_reason(),
+        Some(ExtensionRestartReason::ActivationPanic {
+            extension: EXTENSION_A
+        })
+    );
+    assert_eq!(app.census().owner_total(owner), 0);
+    assert!(matches!(
+        app.invoke_handler(registered.get().unwrap(), route),
+        Err(fret_runtime::handler::HandlerError::Runtime(_))
+    ));
+}
+
+#[test]
+fn activation_cleanup_panic_cannot_replace_the_first_restart_reason() {
+    let mut app = Application::new();
+    let handler_contribution = ContributionId::from_u128(0x23b);
+    let undeclared_contribution = ContributionId::from_u128(0x23c);
+    let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .declare_owned_capability(
+                handler_contribution,
+                fret_runtime::ExtensionContributionKind::Handler,
+            )
+            .unwrap();
+    });
+    let mut commit = app.install_extension(extension).unwrap();
+    let activation = commit.take_activation(EXTENSION_A).unwrap();
+    let owner = activation.owner();
+    let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
+
+    let result = app.activate_extension(activation, |cx| {
+        let probe = PanicHandlerDrop;
+        cx.register_handler(handler_contribution, route, move |_| {
+            let _ = &probe;
+        })?;
+        cx.register_handler(undeclared_contribution, route, |_| {})
+            .map(|_| ())
+    });
+
+    assert!(matches!(
+        result,
+        Err(fret_runtime::ExtensionActivationError::Extension(
+            ExtensionError::CapabilityNotDeclared { contribution, .. }
+        )) if contribution == undeclared_contribution
+    ));
+    assert_eq!(
+        app.extension_restart_reason(),
+        Some(ExtensionRestartReason::ActivationFailed {
+            extension: EXTENSION_A
+        })
+    );
+    assert_eq!(
+        app.owner_state(owner),
+        Ok(fret_runtime::owner::OwnerState::Poisoned)
+    );
+}
+
+#[test]
+fn fresh_install_requires_a_safe_point_before_opening_an_owner() {
+    let mut app = Application::new();
+    let frame = app
+        .begin_frame(app.origin(), "extension safe point test")
+        .unwrap();
+    let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |_| {});
+
+    let rejected = app.install_extension(extension).unwrap_err();
+
+    assert!(matches!(
+        rejected.reason(),
+        ExtensionError::SafePointBusy { .. }
+    ));
+    assert!(app.user_dispatch_open());
+    assert_eq!(app.extension_graph_revision(), 0);
+    drop(frame);
+}
+
+#[test]
+fn public_unregister_cannot_reopen_an_extension_generation_capability() {
+    let mut app = Application::new();
+    let handler_contribution = ContributionId::from_u128(0x240);
+    let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .declare_owned_capability(
+                handler_contribution,
+                fret_runtime::ExtensionContributionKind::Handler,
+            )
+            .unwrap();
+    });
+    let mut commit = app.install_extension(extension).unwrap();
+    let activation = commit.take_activation(EXTENSION_A).unwrap();
+    let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
+
+    let first = app
+        .activate_extension(activation, |cx| {
+            cx.register_handler(handler_contribution, route, |_| {})
+        })
+        .unwrap();
+    assert_eq!(
+        app.unregister_handler(first),
+        Err(fret_runtime::handler::HandlerError::ExtensionCapabilityRequired)
+    );
+    app.invoke_handler(first, route).unwrap();
+    app.uninstall_extension(EXTENSION_A).unwrap();
+    assert!(app.invoke_handler(first, route).is_err());
+}

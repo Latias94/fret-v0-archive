@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use crate::application::Application;
-use crate::census::CodeLease;
+use crate::census::{CodeCarrierKind, CodeLease};
 use crate::origin_queue::RejectedOrigin;
 use crate::window_chrome::WindowResizeDirection;
 use crate::window_style::{WindowRole, WindowStyleRequest};
@@ -45,15 +45,23 @@ impl OriginatedEffect {
         app: &mut Application,
         dispatch: impl FnOnce(&mut Application, CodeOrigin, Effect) -> R,
     ) -> Result<R, Box<RejectedOrigin<Self>>> {
-        if let Err(reason) = app.validate_origin(self.origin) {
-            return Err(Box::new(RejectedOrigin::new(self.origin, reason, self)));
-        }
+        let active = match app.enter_user_code(
+            self.origin,
+            CodeCarrierKind::ActiveExecution,
+            "effect dispatch",
+        ) {
+            Ok(active) => active,
+            Err(reason) => {
+                return Err(Box::new(RejectedOrigin::new(self.origin, reason, self)));
+            }
+        };
         let Self {
             origin,
             payload,
             _queue_lease,
         } = self;
         let result = dispatch(app, origin, payload);
+        drop(active);
         drop(_queue_lease);
         Ok(result)
     }

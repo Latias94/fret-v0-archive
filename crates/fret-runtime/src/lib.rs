@@ -40,6 +40,7 @@ pub mod drag;
 pub mod effect;
 pub mod entity;
 pub mod execution;
+pub mod extension;
 pub mod font_bootstrap;
 pub mod font_catalog;
 pub mod font_catalog_cache;
@@ -58,6 +59,7 @@ pub mod platform_completion;
 pub mod platform_text_input;
 pub mod redraw_request_diagnostics;
 pub mod resource;
+pub mod restart;
 pub mod runner_accessibility_diagnostics;
 pub mod runner_frame_drive_diagnostics;
 pub mod runner_monitor_topology_diagnostics;
@@ -68,6 +70,7 @@ pub mod runner_surface_lifecycle_diagnostics;
 pub mod runner_window_lifecycle_diagnostics;
 pub mod runner_window_style_diagnostics;
 pub mod shortcut_routing_diagnostics;
+mod stable_id;
 pub mod strict_runtime;
 pub mod text_interaction_settings;
 pub mod time;
@@ -93,6 +96,7 @@ pub mod window_text_input_snapshot;
 // -----------------------------------------------------------------------------
 pub use action::{ActionId, TypedAction};
 pub use action_payload::WindowPendingActionPayloadService;
+pub use application::Application;
 pub use asset_reload::{
     AssetReloadBackendKind, AssetReloadEpoch, AssetReloadFallbackReason, AssetReloadStatus,
     AssetReloadSupport, asset_reload_epoch, asset_reload_status, asset_reload_support,
@@ -130,10 +134,21 @@ pub use drag::{
 };
 pub use effect::DiagIncomingOpenItem;
 pub use effect::{CreateWindowKind, CreateWindowRequest, Effect, WindowRequest};
-pub use entity::{Entity, UpdateCx};
+pub use entity::{Entity, RejectedEntity, UpdateCx};
 pub use execution::{
     DispatchPriority, Dispatcher, DispatcherHandle, InboxDrain, InboxDrainHost, InboxDrainRegistry,
     Runnable,
+};
+pub use extension::{
+    Cascade, ContributionId, ContributionMode, EXTENSION_RUNTIME_CONTRACT_VERSION, Extension,
+    ExtensionActivation, ExtensionActivationCx, ExtensionActivationError, ExtensionCommand,
+    ExtensionCommit, ExtensionConflictIdentity, ExtensionContributionDeclaration,
+    ExtensionContributionKind, ExtensionDependency, ExtensionError, ExtensionGraphFingerprint,
+    ExtensionId, ExtensionKeymapEntry, ExtensionManifest, ExtensionManifestError,
+    ExtensionMenuEntry, ExtensionPoint, ExtensionPointCardinality, ExtensionPointDecodeError,
+    ExtensionPointEntry, ExtensionPointError, ExtensionPointId, ExtensionPointOrdering,
+    ExtensionRegistrar, ExtensionRestartReason, ExtensionScopeTarget, ExtensionStageError,
+    ExtensionVersion, ExtensionVersionReq, RejectedExtensions, RejectedResourceContribution,
 };
 pub use font_bootstrap::{
     FontCatalogUpdate, FontFamilyDefaultsPolicy, apply_font_catalog_update,
@@ -196,7 +211,8 @@ pub use redraw_request_diagnostics::{
     RedrawRequestCallsiteCount, WindowRedrawRequestAggregateSnapshot,
     WindowRedrawRequestDiagnosticsStore, WindowRedrawRequestWindowSnapshot,
 };
-pub use resource::Resource;
+pub use resource::{Resource, ResourceId, ResourceRetention, ResourceSchema, ResourceScopes};
+pub use restart::{RuntimeEntryError, RuntimeRestartReason, UserDispatchError};
 pub use runner_accessibility_diagnostics::{
     RunnerAccessibilityDiagnosticsStore, RunnerAccessibilitySnapshot,
 };

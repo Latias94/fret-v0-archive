@@ -10,6 +10,7 @@ mod store;
 use std::marker::PhantomData;
 
 use crate::owner::{CodeOrigin, OwnerError, OwnerId, OwnerKind};
+use crate::restart::RuntimeEntryError;
 
 pub(crate) use dependency::ResourceDependencyGraph;
 pub use id::ResourceId;
@@ -28,7 +29,8 @@ pub use snapshot::{
 };
 pub use store::ResourceSlotId;
 pub(crate) use store::{
-    RemovedResource, ResourceRestoreDisposition, ResourceStore, RestoreResourceError, TakenResource,
+    ErasedResourceInsert, OwnedResourceDescriptor, RemovedResource, ResourceRestoreDisposition,
+    ResourceStore, RestoreResourceError, TakenResource,
 };
 
 /// Stable schema metadata for one Resource declaration.
@@ -211,6 +213,8 @@ impl<T> Eq for Resource<T> {}
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ResourceError {
+    #[error(transparent)]
+    Runtime(#[from] RuntimeEntryError),
     #[error("Resource {resource:?} has an invalid declaration")]
     InvalidDeclaration { resource: ResourceId },
     #[error(transparent)]
@@ -221,6 +225,12 @@ pub enum ResourceError {
         "owner {owner:?} of kind {kind:?} cannot provide Resources; expected a Runtime or Extension owner"
     )]
     InvalidProviderOwner { owner: OwnerId, kind: OwnerKind },
+    #[error(
+        "Resource {resource:?} is managed by an Extension and must be removed by its transaction"
+    )]
+    ExtensionOwned { resource: ResourceId },
+    #[error("scope {scope:?} still has Extension contributions; uninstall them before closing")]
+    ExtensionContributions { scope: ScopeId },
     #[error("Resource {resource:?} is not provided for lookup from scope {scope:?}")]
     Missing {
         resource: ResourceId,

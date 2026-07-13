@@ -46,6 +46,8 @@ pub enum WorkspaceClosePolicy {
 #[non_exhaustive]
 pub enum ScopeError {
     #[error(transparent)]
+    Runtime(#[from] crate::restart::RuntimeEntryError),
+    #[error(transparent)]
     Owner(#[from] crate::owner::OwnerError),
     #[error("scope {scope:?} belongs to another application")]
     Foreign { scope: ScopeId },
@@ -63,6 +65,8 @@ pub enum ScopeError {
     },
     #[error("scope key {key} is already live")]
     DuplicateKey { key: ScopeKey },
+    #[error("no live {kind:?} scope exists for stable key {key}")]
+    MissingKey { kind: ScopeKind, key: ScopeKey },
     #[error("scope key {key} is reserved for the application scope")]
     ReservedKey { key: ScopeKey },
     #[error("the application scope cannot be closed independently")]
@@ -140,8 +144,22 @@ struct ScopeRecord {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ScopeClosePlan {
+    transition: ScopeCloseTransition,
     close_order: Vec<ScopeId>,
     resolution_changed: Vec<ScopeId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ScopeCloseTransition {
+    AlreadyClosing,
+    Window {
+        window: ScopeId,
+    },
+    Workspace {
+        workspace: ScopeId,
+        windows: Vec<ScopeId>,
+        policy: WorkspaceClosePolicy,
+    },
 }
 
 pub(crate) struct ScopeResolutionChain {
@@ -225,8 +243,32 @@ impl ScopeArena {
         self.record(scope).map(|record| record.kind)
     }
 
+    pub(crate) fn ensure_open(&self, scope: ScopeId) -> Result<(), ScopeError> {
+        self.open_record(scope).map(|_| ())
+    }
+
     pub(crate) fn key(&self, scope: ScopeId) -> Result<ScopeKey, ScopeError> {
         self.record(scope).map(|record| record.key)
+    }
+
+    pub(crate) fn resolve_key(
+        &self,
+        kind: ScopeKind,
+        key: ScopeKey,
+    ) -> Result<ScopeId, ScopeError> {
+        let Some(slot) = self.by_key.get(&key).copied() else {
+            return Err(ScopeError::MissingKey { kind, key });
+        };
+        let scope = ScopeId::new(self.runtime, slot);
+        let actual = self.kind(scope)?;
+        if actual != kind {
+            return Err(ScopeError::KindMismatch {
+                scope,
+                expected: kind,
+                actual,
+            });
+        }
+        self.open_scope_of_kind(scope, kind).map(|_| scope)
     }
 
     pub(crate) fn name(&self, scope: ScopeId) -> Result<&str, ScopeError> {
@@ -429,10 +471,7 @@ impl ScopeArena {
         ))
     }
 
-    pub(crate) fn begin_close_window(
-        &mut self,
-        window: ScopeId,
-    ) -> Result<ScopeClosePlan, ScopeError> {
+    pub(crate) fn plan_close_window(&self, window: ScopeId) -> Result<ScopeClosePlan, ScopeError> {
         let slot = self.scope_of_kind(window, ScopeKind::Window)?;
         if self
             .scopes
@@ -442,6 +481,7 @@ impl ScopeArena {
             == ScopeState::Closing
         {
             return Ok(ScopeClosePlan {
+                transition: ScopeCloseTransition::AlreadyClosing,
                 close_order: vec![window],
                 resolution_changed: vec![window],
             });
@@ -455,18 +495,15 @@ impl ScopeArena {
         {
             return Err(ScopeError::HasLifetimeChildren { scope: window });
         }
-        self.scopes
-            .get_mut(slot)
-            .expect("a validated Window must remain live")
-            .state = ScopeState::Closing;
         Ok(ScopeClosePlan {
+            transition: ScopeCloseTransition::Window { window },
             close_order: vec![window],
             resolution_changed: vec![window],
         })
     }
 
-    pub(crate) fn begin_close_workspace(
-        &mut self,
+    pub(crate) fn plan_close_workspace(
+        &self,
         workspace: ScopeId,
         policy: WorkspaceClosePolicy,
     ) -> Result<ScopeClosePlan, ScopeError> {
@@ -498,6 +535,7 @@ impl ScopeArena {
             }
             close_order.push(workspace);
             return Ok(ScopeClosePlan {
+                transition: ScopeCloseTransition::AlreadyClosing,
                 resolution_changed: close_order.clone(),
                 close_order,
             });
@@ -539,39 +577,75 @@ impl ScopeArena {
         let mut close_order = Vec::with_capacity(window_ids.len() + 1);
         match policy {
             WorkspaceClosePolicy::CloseWindows => {
-                for window in &windows {
-                    self.scopes
-                        .get_mut(*window)
-                        .expect("a validated Window must remain live")
-                        .state = ScopeState::Closing;
-                }
                 close_order.extend(window_ids.iter().copied());
             }
-            WorkspaceClosePolicy::DetachWindows => {
-                for window in &windows {
-                    self.scopes
-                        .get_mut(*window)
-                        .expect("a validated Window must remain live")
-                        .attached_workspace = None;
-                }
-                self.scopes
-                    .get_mut(workspace_slot)
-                    .expect("a validated Workspace must remain live")
-                    .attached_windows
-                    .clear();
-            }
+            WorkspaceClosePolicy::DetachWindows => {}
         }
-        self.scopes
-            .get_mut(workspace_slot)
-            .expect("a validated Workspace must remain live")
-            .state = ScopeState::Closing;
         close_order.push(workspace);
         let mut resolution_changed = window_ids;
         resolution_changed.push(workspace);
         Ok(ScopeClosePlan {
+            transition: ScopeCloseTransition::Workspace {
+                workspace,
+                windows: resolution_changed[..resolution_changed.len() - 1].to_vec(),
+                policy,
+            },
             close_order,
             resolution_changed,
         })
+    }
+
+    pub(crate) fn begin_close(&mut self, plan: &ScopeClosePlan) -> Result<(), ScopeError> {
+        match &plan.transition {
+            ScopeCloseTransition::AlreadyClosing => self.validate_close_order(&plan.close_order),
+            ScopeCloseTransition::Window { window } => {
+                if self.plan_close_window(*window)? != *plan {
+                    return Err(ScopeError::InvalidCloseOrder);
+                }
+                self.scopes
+                    .get_mut(window.slot)
+                    .expect("a planned Window must remain live")
+                    .state = ScopeState::Closing;
+                Ok(())
+            }
+            ScopeCloseTransition::Workspace {
+                workspace,
+                windows,
+                policy,
+            } => {
+                if self.plan_close_workspace(*workspace, *policy)? != *plan {
+                    return Err(ScopeError::InvalidCloseOrder);
+                }
+                match policy {
+                    WorkspaceClosePolicy::CloseWindows => {
+                        for window in windows {
+                            self.scopes
+                                .get_mut(window.slot)
+                                .expect("a planned Window must remain live")
+                                .state = ScopeState::Closing;
+                        }
+                    }
+                    WorkspaceClosePolicy::DetachWindows => {
+                        for window in windows {
+                            self.scopes
+                                .get_mut(window.slot)
+                                .expect("a planned Window must remain live")
+                                .attached_workspace = None;
+                        }
+                        self.scopes
+                            .get_mut(workspace.slot)
+                            .expect("a planned Workspace must remain live")
+                            .attached_windows
+                            .clear();
+                    }
+                }
+                self.scopes
+                    .get_mut(workspace.slot)
+                    .expect("a planned Workspace must remain live")
+                    .state = ScopeState::Closing;
+                Ok(())
+            }
+        }
     }
 
     pub(crate) fn finish_close(&mut self, plan: &ScopeClosePlan) -> Result<(), ScopeError> {
@@ -763,9 +837,10 @@ mod tests {
             .unwrap();
 
         let plan = scopes
-            .begin_close_workspace(workspace, WorkspaceClosePolicy::CloseWindows)
+            .plan_close_workspace(workspace, WorkspaceClosePolicy::CloseWindows)
             .unwrap();
         assert_eq!(plan.close_order(), &[first, second, workspace]);
+        scopes.begin_close(&plan).unwrap();
         scopes.finish_close(&plan).unwrap();
 
         let replacement = scopes

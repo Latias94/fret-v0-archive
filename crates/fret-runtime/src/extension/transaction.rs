@@ -1,0 +1,1346 @@
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::sync::Arc;
+
+use crate::CommandId;
+use crate::application::Application;
+use crate::census::CodeCarrierKind;
+use crate::owner::{OwnerError, OwnerKind};
+use crate::resource::{ErasedResourceInsert, ResourceError, ScopeId};
+
+use super::ledger::{ExtensionRecord, ExtensionSnapshot, LiveExtensionState};
+use super::registrar::{StagedContribution, StagedResource};
+use super::{
+    Cascade, ContributionMode, Extension, ExtensionCommit, ExtensionConflictIdentity,
+    ExtensionError, ExtensionGraphFingerprint, ExtensionId, ExtensionKeymapEntry,
+    ExtensionMenuEntry, ExtensionPoint, ExtensionPointCardinality, ExtensionPointEntry,
+    ExtensionPointError, ExtensionPointId, ExtensionRestartReason, RejectedExtensions,
+};
+
+struct PreparedExtensionTransaction {
+    snapshot: Arc<ExtensionSnapshot>,
+    owners: BTreeMap<ExtensionId, Option<crate::owner::OwnerId>>,
+    staged: Vec<Extension>,
+    departing: Vec<ExtensionId>,
+    opening: Vec<ExtensionId>,
+    installed: Vec<ExtensionId>,
+    replaced: Vec<ExtensionId>,
+    removed: Vec<ExtensionId>,
+    revision: u64,
+    resource_scopes: BTreeMap<super::ContributionId, ScopeId>,
+}
+
+impl Application {
+    pub fn install_extension(
+        &mut self,
+        extension: Extension,
+    ) -> Result<ExtensionCommit, Box<RejectedExtensions>> {
+        self.install_extensions(vec![extension])
+    }
+
+    pub fn install_extensions(
+        &mut self,
+        extensions: Vec<Extension>,
+    ) -> Result<ExtensionCommit, Box<RejectedExtensions>> {
+        if let Err(reason) = self.require_user_dispatch_open() {
+            return Err(Box::new(RejectedExtensions::new(
+                ExtensionError::RuntimeUnavailable(reason),
+                extensions,
+            )));
+        }
+        if extensions.is_empty() {
+            return Err(Box::new(RejectedExtensions::new(
+                ExtensionError::EmptyBatch,
+                extensions,
+            )));
+        }
+        let prepared = match self.prepare_install(extensions) {
+            Ok(prepared) => prepared,
+            Err((reason, extensions)) => {
+                return Err(Box::new(RejectedExtensions::new(reason, extensions)));
+            }
+        };
+        self.commit_extension_transaction(prepared)
+            .map_err(|(reason, extensions)| Box::new(RejectedExtensions::new(reason, extensions)))
+    }
+
+    pub fn replace_extension(
+        &mut self,
+        extension: Extension,
+    ) -> Result<ExtensionCommit, Box<RejectedExtensions>> {
+        let prepared = match self.prepare_replace(extension) {
+            Ok(prepared) => prepared,
+            Err(rejected) => {
+                let (reason, extension) = *rejected;
+                return Err(Box::new(RejectedExtensions::new(reason, vec![extension])));
+            }
+        };
+        self.commit_extension_transaction(prepared)
+            .map_err(|(reason, extensions)| Box::new(RejectedExtensions::new(reason, extensions)))
+    }
+
+    pub fn uninstall_extension(
+        &mut self,
+        extension: ExtensionId,
+    ) -> Result<ExtensionCommit, ExtensionError> {
+        let prepared = self.prepare_uninstall(extension, false)?;
+        self.commit_extension_transaction(prepared)
+            .map_err(|(reason, _)| reason)
+    }
+
+    pub fn uninstall_extension_cascade(
+        &mut self,
+        extension: ExtensionId,
+        cascade: Cascade,
+    ) -> Result<ExtensionCommit, ExtensionError> {
+        match cascade {
+            Cascade::Dependents => {}
+        }
+        let prepared = self.prepare_uninstall(extension, true)?;
+        self.commit_extension_transaction(prepared)
+            .map_err(|(reason, _)| reason)
+    }
+
+    pub fn extension_graph_fingerprint(&self) -> ExtensionGraphFingerprint {
+        let ledger = self.runtime().extensions.borrow();
+        ExtensionGraphFingerprint::from_snapshot(&ledger.live.snapshot)
+    }
+
+    pub fn extension_graph_revision(&self) -> u64 {
+        self.runtime().extensions.borrow().revision
+    }
+
+    pub fn extension_command(&self, command: &CommandId) -> Option<super::ExtensionCommand> {
+        self.runtime()
+            .extensions
+            .borrow()
+            .live
+            .snapshot
+            .command(command)
+    }
+
+    pub fn extension_keymap_entries(&self) -> Vec<ExtensionKeymapEntry> {
+        self.runtime()
+            .extensions
+            .borrow()
+            .live
+            .snapshot
+            .keymap_entries()
+    }
+
+    pub fn extension_menu_entries(&self) -> Vec<ExtensionMenuEntry> {
+        self.runtime()
+            .extensions
+            .borrow()
+            .live
+            .snapshot
+            .menu_entries()
+    }
+
+    pub fn extension_point_contributions<T>(
+        &self,
+        scope: ScopeId,
+        point: ExtensionPoint<T>,
+    ) -> Result<Vec<ExtensionPointEntry<T>>, ExtensionPointError> {
+        let scope_kind = self.scope_kind(scope)?;
+        let scope_key = self.scope_key(scope)?;
+        let epoch = self.code_epoch();
+        let ledger = self.runtime().extensions.borrow();
+        ledger.live.snapshot.point_entries(
+            scope,
+            scope_kind,
+            scope_key,
+            point,
+            &ledger.live.owners,
+            epoch,
+        )
+    }
+
+    pub fn extension_restart_reason(&self) -> Option<ExtensionRestartReason> {
+        self.restart_reason().and_then(|reason| match reason {
+            crate::restart::RuntimeRestartReason::Extension(reason) => Some(reason),
+            #[allow(unreachable_patterns)]
+            _ => None,
+        })
+    }
+
+    fn prepare_install(
+        &self,
+        extensions: Vec<Extension>,
+    ) -> Result<PreparedExtensionTransaction, (ExtensionError, Vec<Extension>)> {
+        if let Err(reason) = self.require_user_dispatch_open() {
+            return Err((ExtensionError::RuntimeUnavailable(reason), extensions));
+        }
+        let mut batch_ids = HashSet::new();
+        {
+            let ledger = self.runtime().extensions.borrow();
+            for extension in &extensions {
+                let id = extension.manifest.id();
+                if !batch_ids.insert(id) || ledger.live.snapshot.extensions.contains_key(&id) {
+                    return Err((
+                        ExtensionError::DuplicateExtension { extension: id },
+                        extensions,
+                    ));
+                }
+            }
+        }
+
+        let mut snapshot = (*self.runtime().extensions.borrow().live.snapshot).clone();
+        let mut installed: Vec<_> = extensions
+            .iter()
+            .map(|extension| extension.manifest.id())
+            .collect();
+        installed.sort();
+        for extension in &extensions {
+            snapshot.extensions.insert(
+                extension.manifest.id(),
+                ExtensionRecord::from_extension(extension),
+            );
+        }
+        self.finish_preparation(
+            snapshot,
+            extensions,
+            Vec::new(),
+            installed.clone(),
+            installed,
+            Vec::new(),
+            Vec::new(),
+        )
+    }
+
+    fn prepare_replace(
+        &self,
+        extension: Extension,
+    ) -> Result<PreparedExtensionTransaction, Box<(ExtensionError, Extension)>> {
+        if let Err(reason) = self.require_user_dispatch_open() {
+            return Err(Box::new((
+                ExtensionError::RuntimeUnavailable(reason),
+                extension,
+            )));
+        }
+        let id = extension.manifest.id();
+        let current = {
+            let ledger = self.runtime().extensions.borrow();
+            let Some(current) = ledger.live.snapshot.extensions.get(&id) else {
+                return Err(Box::new((
+                    ExtensionError::MissingExtension { extension: id },
+                    extension,
+                )));
+            };
+            current.manifest.version()
+        };
+        if extension.manifest.version() <= current {
+            return Err(Box::new((
+                ExtensionError::ReplacementVersionNotNewer {
+                    extension: id,
+                    current,
+                },
+                extension,
+            )));
+        }
+        let mut snapshot = (*self.runtime().extensions.borrow().live.snapshot).clone();
+        snapshot
+            .extensions
+            .insert(id, ExtensionRecord::from_extension(&extension));
+        self.finish_preparation(
+            snapshot,
+            vec![extension],
+            vec![id],
+            vec![id],
+            Vec::new(),
+            vec![id],
+            Vec::new(),
+        )
+        .map_err(|(reason, mut extensions)| {
+            Box::new((
+                reason,
+                extensions
+                    .pop()
+                    .expect("replacement preparation retains its staged Extension"),
+            ))
+        })
+    }
+
+    fn prepare_uninstall(
+        &self,
+        extension: ExtensionId,
+        cascade: bool,
+    ) -> Result<PreparedExtensionTransaction, ExtensionError> {
+        if let Err(reason) = self.require_user_dispatch_open() {
+            return Err(ExtensionError::RuntimeUnavailable(reason));
+        }
+        let current = self.runtime().extensions.borrow().live.snapshot.clone();
+        if !current.extensions.contains_key(&extension) {
+            return Err(ExtensionError::MissingExtension { extension });
+        }
+        let direct = direct_dependents(&current, extension);
+        if !cascade && !direct.is_empty() {
+            return Err(ExtensionError::ActiveDependents {
+                extension,
+                dependents: direct,
+            });
+        }
+        let mut removed = if cascade {
+            dependent_closure(&current, extension)
+        } else {
+            vec![extension]
+        };
+        removed.sort();
+        let removed_set: HashSet<_> = removed.iter().copied().collect();
+        let mut snapshot = (*current).clone();
+        snapshot
+            .extensions
+            .retain(|id, _| !removed_set.contains(id));
+        self.finish_preparation(
+            snapshot,
+            Vec::new(),
+            removed.clone(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            removed,
+        )
+        .map_err(|(reason, _)| reason)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finish_preparation(
+        &self,
+        mut snapshot: ExtensionSnapshot,
+        staged: Vec<Extension>,
+        departing_ids: Vec<ExtensionId>,
+        opening: Vec<ExtensionId>,
+        installed: Vec<ExtensionId>,
+        replaced: Vec<ExtensionId>,
+        removed: Vec<ExtensionId>,
+    ) -> Result<PreparedExtensionTransaction, (ExtensionError, Vec<Extension>)> {
+        let current_owners = self.runtime().extensions.borrow().live.owners.clone();
+        let departing_owners: HashSet<_> = departing_ids
+            .iter()
+            .filter_map(|id| current_owners.get(id).copied().flatten())
+            .collect();
+        let resource_scopes =
+            match validate_snapshot(self, &mut snapshot, &staged, &departing_owners) {
+                Ok(resource_scopes) => resource_scopes,
+                Err(reason) => return Err((reason, staged)),
+            };
+        // A true pre-close safe point includes departing owners. Active execution or a frame lease
+        // must leave before any owner entry gate closes; otherwise the transaction would cross a
+        // destructive boundary merely to discover work that cannot be quiesced yet.
+        match self.first_executing_owner_outside(&[]) {
+            Ok(Some(owner)) => {
+                return Err((ExtensionError::SafePointBusy { owner }, staged));
+            }
+            Ok(None) => {}
+            Err(error) => return Err((ExtensionError::Owner(error), staged)),
+        }
+        let Some(revision) = self.extension_graph_revision().checked_add(1) else {
+            let reason = ExtensionRestartReason::GraphRevisionOverflow;
+            self.runtime().request_restart(reason.clone());
+            return Err((ExtensionError::RestartRequired { reason }, staged));
+        };
+        let mut owners = current_owners;
+        for id in &departing_ids {
+            owners.remove(id);
+        }
+        let opening_set: HashSet<_> = opening.iter().copied().collect();
+        let opening: Vec<_> = snapshot
+            .topology
+            .iter()
+            .copied()
+            .filter(|id| opening_set.contains(id))
+            .collect();
+        for id in &opening {
+            owners.insert(*id, None);
+        }
+        let departing_set: HashSet<_> = departing_ids.iter().copied().collect();
+        let departing = self
+            .runtime()
+            .extensions
+            .borrow()
+            .live
+            .snapshot
+            .topology
+            .iter()
+            .rev()
+            .copied()
+            .filter(|id| departing_set.contains(id))
+            .collect();
+        Ok(PreparedExtensionTransaction {
+            snapshot: Arc::new(snapshot),
+            owners,
+            staged,
+            departing,
+            opening,
+            installed,
+            replaced,
+            removed,
+            revision,
+            resource_scopes,
+        })
+    }
+
+    fn commit_extension_transaction(
+        &mut self,
+        mut prepared: PreparedExtensionTransaction,
+    ) -> Result<ExtensionCommit, (ExtensionError, Vec<Extension>)> {
+        // Reserve and validate every incoming owner while the old graph is still fully live. Once
+        // destructive close begins, activation contains no fallible owner allocation or lookup.
+        let mut opening_owners = Vec::new();
+        let mut opening_origins = BTreeMap::new();
+        let reserve = catch_unwind(AssertUnwindSafe(|| {
+            for extension in prepared.opening.iter().copied() {
+                let owner = self
+                    .create_owner_internal(OwnerKind::Extension, Some(self.owner()))
+                    .map_err(ExtensionError::Owner)?;
+                opening_owners.push((extension, owner));
+                let origin = self.owner_origin(owner).map_err(ExtensionError::Owner)?;
+                self.validate_origin(origin)
+                    .map_err(ExtensionError::Owner)?;
+                let Some(owner_slot) = prepared.owners.get_mut(&extension) else {
+                    return Err(ExtensionError::Owner(OwnerError::Stale { owner }));
+                };
+                *owner_slot = Some(owner);
+                opening_origins.insert(extension, origin);
+            }
+            Ok::<(), ExtensionError>(())
+        }));
+        match reserve {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                return Err(self.preclose_extension_failure_with_opening(
+                    &opening_owners,
+                    error,
+                    prepared.staged,
+                ));
+            }
+            Err(panic) => {
+                let cleanup = catch_unwind(AssertUnwindSafe(|| {
+                    self.cleanup_opening_owners(&opening_owners)
+                }));
+                if let Err(cleanup_panic) = cleanup {
+                    std::mem::forget(cleanup_panic);
+                }
+                self.runtime()
+                    .request_restart(ExtensionRestartReason::CommitPanic);
+                resume_unwind(panic);
+            }
+        }
+
+        for extension in &prepared.staged {
+            let id = extension.manifest.id();
+            if !opening_origins.contains_key(&id) {
+                let error = ExtensionError::Owner(OwnerError::Stale {
+                    owner: self.owner(),
+                });
+                return Err(self.preclose_extension_failure_with_opening(
+                    &opening_owners,
+                    error,
+                    prepared.staged,
+                ));
+            }
+        }
+        let retained_activations = self
+            .runtime()
+            .extensions
+            .borrow()
+            .retained_activations(&prepared.owners);
+        let changed_resources = prepared
+            .staged
+            .iter()
+            .flat_map(|extension| extension.contributions.iter())
+            .filter_map(|contribution| match contribution {
+                StagedContribution::Resource(resource) => Some(resource.descriptor.id),
+                _ => None,
+            })
+            .collect::<HashSet<_>>();
+        let commit_activations = opening_origins
+            .iter()
+            .map(|(extension, origin)| {
+                (
+                    *extension,
+                    super::ExtensionActivation::new(*extension, *origin, prepared.revision),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+
+        let close_guard = match self
+            .begin_extension_close_guard(opening_owners.iter().map(|(_, owner)| *owner).collect())
+        {
+            Ok(guard) => guard,
+            Err(error) => {
+                return Err(self.preclose_extension_failure_with_opening(
+                    &opening_owners,
+                    ExtensionError::RuntimeUnavailable(error),
+                    prepared.staged,
+                ));
+            }
+        };
+
+        for extension in prepared.departing.iter().copied() {
+            let owner_result = { self.runtime().extensions.borrow().owner(extension) };
+            let owner = match owner_result {
+                Ok(owner) => owner,
+                Err(ExtensionError::OwnerMappingMissing { .. })
+                | Err(ExtensionError::MissingExtension { .. }) => {
+                    let reason = ExtensionRestartReason::OwnerMappingMissing { extension };
+                    return Err(self.extension_restart_failure_with_opening(
+                        &opening_owners,
+                        reason.clone(),
+                        ExtensionError::RestartRequired { reason },
+                        prepared.staged,
+                    ));
+                }
+                Err(_) => {
+                    let reason = ExtensionRestartReason::OwnerMappingMissing { extension };
+                    return Err(self.extension_restart_failure_with_opening(
+                        &opening_owners,
+                        reason.clone(),
+                        ExtensionError::RestartRequired { reason },
+                        prepared.staged,
+                    ));
+                }
+            };
+            if let Err(error) = self.begin_owner_close_internal(owner) {
+                let reason = ExtensionRestartReason::OwnerTeardown {
+                    extension,
+                    error: error.clone(),
+                };
+                return Err(self.extension_restart_failure_with_opening(
+                    &opening_owners,
+                    reason.clone(),
+                    ExtensionError::RestartRequired { reason },
+                    prepared.staged,
+                ));
+            }
+        }
+
+        // Closing entry gates is reversible until teardown begins. Preflight the entire departing
+        // set first so a later dependent cannot fail after an earlier owner has already dropped.
+        for extension in prepared.departing.iter().copied() {
+            let owner_result = { self.runtime().extensions.borrow().owner(extension) };
+            let owner = match owner_result {
+                Ok(owner) => owner,
+                Err(_) => {
+                    let reason = ExtensionRestartReason::OwnerMappingMissing { extension };
+                    return Err(self.extension_restart_failure_with_opening(
+                        &opening_owners,
+                        reason.clone(),
+                        ExtensionError::RestartRequired { reason },
+                        prepared.staged,
+                    ));
+                }
+            };
+            if let Err(error) = self.preflight_owner_close(owner) {
+                let reason = if matches!(error, OwnerError::ActiveCarriers { .. }) {
+                    ExtensionRestartReason::ActiveCarrier { extension }
+                } else {
+                    ExtensionRestartReason::OwnerTeardown {
+                        extension,
+                        error: error.clone(),
+                    }
+                };
+                return Err(self.extension_restart_failure_with_opening(
+                    &opening_owners,
+                    reason.clone(),
+                    ExtensionError::RestartRequired { reason },
+                    prepared.staged,
+                ));
+            }
+        }
+
+        for extension in prepared.departing.iter().copied() {
+            let owner_result = { self.runtime().extensions.borrow().owner(extension) };
+            let owner = match owner_result {
+                Ok(owner) => owner,
+                Err(_) => {
+                    let reason = ExtensionRestartReason::OwnerMappingMissing { extension };
+                    return Err(self.extension_restart_failure_with_opening(
+                        &opening_owners,
+                        reason.clone(),
+                        ExtensionError::RestartRequired { reason },
+                        prepared.staged,
+                    ));
+                }
+            };
+            match catch_unwind(AssertUnwindSafe(|| self.finish_owner_close_internal(owner))) {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => {
+                    let reason = if matches!(error, OwnerError::ActiveCarriers { .. }) {
+                        ExtensionRestartReason::ActiveCarrier { extension }
+                    } else {
+                        ExtensionRestartReason::OwnerTeardown {
+                            extension,
+                            error: error.clone(),
+                        }
+                    };
+                    return Err(self.extension_restart_failure_with_opening(
+                        &opening_owners,
+                        reason.clone(),
+                        ExtensionError::RestartRequired { reason },
+                        prepared.staged,
+                    ));
+                }
+                Err(panic) => {
+                    // The poisoned owner and retained census blocker make restart mandatory. The
+                    // panic payload may itself own old drop glue, so do not run its destructor.
+                    std::mem::forget(panic);
+                    let reason = ExtensionRestartReason::TeardownPanic { extension };
+                    return Err(self.extension_restart_failure_with_opening(
+                        &opening_owners,
+                        reason.clone(),
+                        ExtensionError::RestartRequired { reason },
+                        prepared.staged,
+                    ));
+                }
+            }
+        }
+
+        let staged = std::mem::take(&mut prepared.staged);
+        for extension in staged {
+            let id = extension.manifest.id();
+            let origin = opening_origins
+                .get(&id)
+                .copied()
+                .expect("staged Extension owner mapping was prevalidated before close");
+            for contribution in extension.contributions {
+                if let StagedContribution::Resource(resource) = contribution {
+                    let scope = prepared
+                        .resource_scopes
+                        .remove(&resource.contribution)
+                        .expect("validated staged Resources have one materialized scope");
+                    self.install_extension_resource(scope, origin, resource);
+                }
+            }
+        }
+        self.runtime()
+            .invalidate_resource_dependencies_for_resources(changed_resources);
+
+        {
+            let mut ledger = self.runtime().extensions.borrow_mut();
+            ledger.live = LiveExtensionState {
+                snapshot: prepared.snapshot,
+                owners: prepared.owners,
+                activated_capabilities: retained_activations,
+            };
+            ledger.revision = prepared.revision;
+        }
+        let commit = ExtensionCommit::new(
+            prepared.revision,
+            prepared.installed,
+            prepared.replaced,
+            prepared.removed,
+            commit_activations,
+        );
+        close_guard.finish();
+        Ok(commit)
+    }
+
+    fn install_extension_resource(
+        &mut self,
+        scope: ScopeId,
+        origin: crate::owner::CodeOrigin,
+        resource: StagedResource,
+    ) {
+        let carrier = self.runtime().register_static_carrier(
+            origin,
+            CodeCarrierKind::TypedState,
+            resource.carrier_label,
+        );
+        self.runtime().resources.borrow_mut().insert_erased(
+            scope,
+            resource.descriptor,
+            resource.type_id,
+            origin,
+            resource.value,
+            carrier,
+        );
+    }
+
+    fn extension_restart_failure_with_opening(
+        &mut self,
+        opening: &[(ExtensionId, crate::owner::OwnerId)],
+        reason: ExtensionRestartReason,
+        error: ExtensionError,
+        staged: Vec<Extension>,
+    ) -> (ExtensionError, Vec<Extension>) {
+        self.runtime().request_restart(reason.clone());
+        self.cleanup_opening_owners(opening);
+        (error, staged)
+    }
+
+    fn preclose_extension_failure_with_opening(
+        &mut self,
+        opening: &[(ExtensionId, crate::owner::OwnerId)],
+        error: ExtensionError,
+        staged: Vec<Extension>,
+    ) -> (ExtensionError, Vec<Extension>) {
+        if self.cleanup_opening_owners(opening) {
+            return (error, staged);
+        }
+        let reason = ExtensionRestartReason::CommitPanic;
+        self.runtime().request_restart(reason.clone());
+        (ExtensionError::RestartRequired { reason }, staged)
+    }
+
+    fn cleanup_opening_owners(&mut self, opening: &[(ExtensionId, crate::owner::OwnerId)]) -> bool {
+        let mut clean = true;
+        for (_, owner) in opening.iter().rev() {
+            match self.owner_state(*owner) {
+                Ok(crate::owner::OwnerState::Open) => {
+                    if self.begin_owner_close_internal(*owner).is_err() {
+                        clean = false;
+                        continue;
+                    }
+                }
+                Ok(crate::owner::OwnerState::Closing) => {}
+                Ok(crate::owner::OwnerState::Poisoned) | Err(_) => {
+                    clean = false;
+                    continue;
+                }
+            }
+            match catch_unwind(AssertUnwindSafe(|| {
+                self.finish_owner_close_internal(*owner)
+            })) {
+                Ok(Ok(())) => {}
+                Ok(Err(_)) => clean = false,
+                Err(panic) => {
+                    std::mem::forget(panic);
+                    clean = false;
+                }
+            }
+        }
+        clean
+    }
+}
+
+fn validate_snapshot(
+    app: &Application,
+    snapshot: &mut ExtensionSnapshot,
+    staged: &[Extension],
+    departing_owners: &HashSet<crate::owner::OwnerId>,
+) -> Result<BTreeMap<super::ContributionId, ScopeId>, ExtensionError> {
+    for (id, record) in &snapshot.extensions {
+        if !record.manifest.supports_current_runtime() {
+            return Err(ExtensionError::RuntimeContractMismatch { extension: *id });
+        }
+    }
+    snapshot.topology = dependency_topology(&snapshot.extensions)?;
+    validate_contribution_ids(snapshot)?;
+    validate_resource_bindings(snapshot)?;
+    validate_extension_points(app, snapshot)?;
+    validate_commands(snapshot)?;
+    validate_keymaps(snapshot)?;
+    validate_menus(snapshot)?;
+    validate_staged_resources(app, staged, departing_owners)
+}
+
+fn dependency_topology(
+    records: &BTreeMap<ExtensionId, ExtensionRecord>,
+) -> Result<Vec<ExtensionId>, ExtensionError> {
+    let mut indegree: BTreeMap<_, usize> = records.keys().map(|id| (*id, 0)).collect();
+    let mut dependents: BTreeMap<ExtensionId, Vec<ExtensionId>> = BTreeMap::new();
+    for (id, record) in records {
+        for dependency in record.manifest.dependencies() {
+            let Some(provider) = records.get(&dependency.extension()) else {
+                if dependency.is_optional() {
+                    continue;
+                }
+                return Err(ExtensionError::MissingDependency {
+                    extension: *id,
+                    dependency: dependency.extension(),
+                });
+            };
+            if !dependency
+                .requirement()
+                .matches(provider.manifest.version())
+            {
+                return Err(ExtensionError::DependencyVersionMismatch {
+                    extension: *id,
+                    dependency: dependency.extension(),
+                });
+            }
+            *indegree
+                .get_mut(id)
+                .expect("every Extension has an indegree entry") += 1;
+            dependents
+                .entry(dependency.extension())
+                .or_default()
+                .push(*id);
+        }
+    }
+    for values in dependents.values_mut() {
+        values.sort();
+    }
+    let mut ready: BTreeSet<_> = indegree
+        .iter()
+        .filter_map(|(id, count)| (*count == 0).then_some(*id))
+        .collect();
+    let mut raw = Vec::with_capacity(records.len());
+    while let Some(id) = ready.pop_first() {
+        raw.push(id);
+        for dependent in dependents.get(&id).into_iter().flatten() {
+            let count = indegree
+                .get_mut(dependent)
+                .expect("dependency targets remain in the future graph");
+            *count -= 1;
+            if *count == 0 {
+                ready.insert(*dependent);
+            }
+        }
+    }
+    if raw.len() != records.len() {
+        let extensions = indegree
+            .into_iter()
+            .filter_map(|(id, count)| (count != 0).then_some(id))
+            .collect();
+        return Err(ExtensionError::DependencyCycle { extensions });
+    }
+
+    let mut depth = BTreeMap::new();
+    for id in raw {
+        let record = records
+            .get(&id)
+            .expect("topology IDs must reference future records");
+        let value = record
+            .manifest
+            .dependencies()
+            .iter()
+            .filter(|dependency| records.contains_key(&dependency.extension()))
+            .filter_map(|dependency| depth.get(&dependency.extension()).copied())
+            .max()
+            .map_or(0, |parent| parent + 1);
+        depth.insert(id, value);
+    }
+    let mut ordered: Vec<_> = records.keys().copied().collect();
+    ordered.sort_by_key(|id| {
+        let manifest = &records
+            .get(id)
+            .expect("sorted Extension IDs remain present")
+            .manifest;
+        (
+            depth.get(id).copied().unwrap_or_default(),
+            Reverse(manifest.priority_value()),
+            *id,
+        )
+    });
+    Ok(ordered)
+}
+
+fn validate_contribution_ids(snapshot: &ExtensionSnapshot) -> Result<(), ExtensionError> {
+    let mut seen = HashSet::new();
+    for record in snapshot.extensions.values() {
+        for declaration in record.manifest.contributions() {
+            if !seen.insert(declaration.id()) {
+                return Err(ExtensionError::ContributionIdentityConflict {
+                    identity: Box::new(ExtensionConflictIdentity::Contribution(declaration.id())),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_resource_bindings(snapshot: &ExtensionSnapshot) -> Result<(), ExtensionError> {
+    let mut bindings = HashMap::new();
+    for extension in &snapshot.topology {
+        let record = snapshot
+            .extensions
+            .get(extension)
+            .expect("topology entries reference records");
+        for resource in &record.resources {
+            let key = (resource.target, resource.descriptor.id);
+            if let Some(provider) = bindings.insert(key, *extension) {
+                return Err(ExtensionError::ExclusiveConflict {
+                    identity: Box::new(ExtensionConflictIdentity::Resource {
+                        resource: resource.descriptor.id,
+                        target: resource.target,
+                    }),
+                    providers: vec![provider, *extension].into_boxed_slice(),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_commands(snapshot: &ExtensionSnapshot) -> Result<(), ExtensionError> {
+    let mut command_ids: Vec<_> = snapshot
+        .extensions
+        .values()
+        .flat_map(|record| record.commands.iter().map(|entry| entry.command.clone()))
+        .collect();
+    command_ids.sort_by(|left, right| left.as_str().cmp(right.as_str()));
+    command_ids.dedup();
+    for command in command_ids {
+        let mut entries = Vec::new();
+        for provider in &snapshot.topology {
+            let record = snapshot
+                .extensions
+                .get(provider)
+                .expect("topology entries reference records");
+            entries.extend(
+                record
+                    .commands
+                    .iter()
+                    .filter(|entry| entry.command == command)
+                    .map(|entry| (*provider, entry.mode)),
+            );
+        }
+        validate_unique_provider(
+            &ExtensionConflictIdentity::Command(command.clone()),
+            &entries,
+        )?;
+        validate_override_dependencies(
+            snapshot,
+            &ExtensionConflictIdentity::Command(command.clone()),
+            &entries,
+        )?;
+        validate_exclusive_chain(
+            ExtensionConflictIdentity::Command(command),
+            entries.as_slice(),
+        )?;
+    }
+    Ok(())
+}
+
+fn validate_keymaps(snapshot: &ExtensionSnapshot) -> Result<(), ExtensionError> {
+    let mut groups: Vec<(
+        crate::keymap::KeymapBindingSignature,
+        Vec<(ExtensionId, ContributionMode)>,
+    )> = Vec::new();
+    for provider in &snapshot.topology {
+        let record = snapshot
+            .extensions
+            .get(provider)
+            .expect("topology entries reference records");
+        for entry in &record.keymaps {
+            let signature = crate::keymap::KeymapBindingSignature {
+                platform: entry.binding.platform,
+                sequence: entry.binding.sequence.clone(),
+                when: entry.binding.when.clone(),
+            };
+            if let Some((_, entries)) = groups
+                .iter_mut()
+                .find(|(candidate, _)| candidate == &signature)
+            {
+                entries.push((*provider, entry.mode));
+            } else {
+                groups.push((signature, vec![(*provider, entry.mode)]));
+            }
+        }
+    }
+    for (signature, entries) in groups {
+        let identity = ExtensionConflictIdentity::Keymap(signature);
+        validate_contribution_modes(snapshot, &identity, &entries)?;
+    }
+    Ok(())
+}
+
+fn validate_menus(snapshot: &ExtensionSnapshot) -> Result<(), ExtensionError> {
+    type MenuGroup = (
+        (Arc<str>, Option<crate::menu::MenuRole>),
+        Vec<(ExtensionId, ContributionMode)>,
+    );
+    let mut groups: Vec<MenuGroup> = Vec::new();
+    for provider in &snapshot.topology {
+        let record = snapshot
+            .extensions
+            .get(provider)
+            .expect("topology entries reference records");
+        for entry in &record.menus {
+            let identity = (entry.menu.title.clone(), entry.menu.role);
+            if let Some((_, entries)) = groups
+                .iter_mut()
+                .find(|(candidate, _)| candidate == &identity)
+            {
+                entries.push((*provider, entry.mode));
+            } else {
+                groups.push((identity, vec![(*provider, entry.mode)]));
+            }
+        }
+    }
+    for ((title, role), entries) in groups {
+        let identity = ExtensionConflictIdentity::Menu { title, role };
+        validate_contribution_modes(snapshot, &identity, &entries)?;
+    }
+    Ok(())
+}
+
+fn validate_contribution_modes(
+    snapshot: &ExtensionSnapshot,
+    identity: &ExtensionConflictIdentity,
+    entries: &[(ExtensionId, ContributionMode)],
+) -> Result<(), ExtensionError> {
+    if entries
+        .iter()
+        .any(|(_, mode)| matches!(mode, ContributionMode::Multiple))
+    {
+        if entries
+            .iter()
+            .any(|(_, mode)| !matches!(mode, ContributionMode::Multiple))
+        {
+            return Err(ExtensionError::ExclusiveConflict {
+                identity: Box::new(identity.clone()),
+                providers: entries
+                    .iter()
+                    .map(|(provider, _)| *provider)
+                    .collect::<Vec<_>>()
+                    .into_boxed_slice(),
+            });
+        }
+        return Ok(());
+    }
+    validate_unique_provider(identity, entries)?;
+    validate_override_dependencies(snapshot, identity, entries)?;
+    validate_exclusive_chain(identity.clone(), entries)
+}
+
+fn validate_extension_points(
+    app: &Application,
+    snapshot: &ExtensionSnapshot,
+) -> Result<(), ExtensionError> {
+    let mut declarations = HashMap::new();
+    for (extension, record) in &snapshot.extensions {
+        for declaration in &record.point_declarations {
+            if let Some((provider, _)) = declarations.insert(
+                declaration.descriptor.id,
+                (*extension, &declaration.descriptor),
+            ) {
+                return Err(ExtensionError::ExclusiveConflict {
+                    identity: Box::new(ExtensionConflictIdentity::ExtensionPoint(
+                        declaration.descriptor.id,
+                    )),
+                    providers: vec![provider, *extension].into_boxed_slice(),
+                });
+            }
+        }
+    }
+
+    let mut exclusive: HashMap<
+        (ExtensionPointId, super::ExtensionScopeTarget),
+        Vec<(ExtensionId, ContributionMode)>,
+    > = HashMap::new();
+    for extension in &snapshot.topology {
+        let record = snapshot
+            .extensions
+            .get(extension)
+            .expect("topology entries reference records");
+        for entry in &record.point_entries {
+            let Some((owner, declaration)) = declarations.get(&entry.point.id).copied() else {
+                return Err(ExtensionPointError::Missing {
+                    point: entry.point.id,
+                }
+                .into());
+            };
+            if declaration != &entry.point {
+                return Err(ExtensionPointError::DeclarationConflict {
+                    point: entry.point.id,
+                }
+                .into());
+            }
+            if *extension != owner
+                && !record
+                    .manifest
+                    .dependencies()
+                    .iter()
+                    .any(|dependency| !dependency.is_optional() && dependency.extension() == owner)
+            {
+                return Err(ExtensionError::PointOwnerDependencyMissing {
+                    extension: *extension,
+                    point: entry.point.id,
+                    owner,
+                });
+            }
+            let scope = app
+                .resolve_extension_scope_target(entry.target)
+                .map_err(ResourceError::from)?;
+            let kind = app.scope_kind(scope).map_err(ResourceError::from)?;
+            if !entry.point.allows(kind) {
+                return Err(ExtensionPointError::ScopeNotAllowed {
+                    point: entry.point.id,
+                    scope,
+                    kind,
+                }
+                .into());
+            }
+            if entry.point.cardinality == ExtensionPointCardinality::Exclusive {
+                exclusive
+                    .entry((entry.point.id, entry.target))
+                    .or_default()
+                    .push((*extension, entry.mode));
+            }
+        }
+    }
+    let mut exclusive: Vec<_> = exclusive.into_iter().collect();
+    exclusive.sort_by_key(|((point, target), _)| (*point, target.kind() as u8, target.key()));
+    for ((point, target), entries) in exclusive {
+        let identity = ExtensionConflictIdentity::ExtensionPointEntry { point, target };
+        validate_unique_provider(&identity, &entries)?;
+        validate_override_dependencies(snapshot, &identity, &entries)?;
+        validate_exclusive_chain(identity, &entries)?;
+    }
+    Ok(())
+}
+
+fn validate_unique_provider(
+    identity: &ExtensionConflictIdentity,
+    entries: &[(ExtensionId, ContributionMode)],
+) -> Result<(), ExtensionError> {
+    let mut providers = HashSet::new();
+    for (provider, _) in entries {
+        if !providers.insert(*provider) {
+            return Err(ExtensionError::ContributionIdentityConflict {
+                identity: Box::new(identity.clone()),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn validate_override_dependencies(
+    snapshot: &ExtensionSnapshot,
+    identity: &ExtensionConflictIdentity,
+    entries: &[(ExtensionId, ContributionMode)],
+) -> Result<(), ExtensionError> {
+    for (extension, mode) in entries {
+        let ContributionMode::Override { provider } = mode else {
+            continue;
+        };
+        let record = snapshot
+            .extensions
+            .get(extension)
+            .expect("contribution providers must remain in the future graph");
+        if !record
+            .manifest
+            .dependencies()
+            .iter()
+            .any(|dependency| !dependency.is_optional() && dependency.extension() == *provider)
+        {
+            return Err(ExtensionError::InvalidOverride {
+                identity: Box::new(identity.clone()),
+                provider: *provider,
+            });
+        }
+    }
+    Ok(())
+}
+
+fn validate_exclusive_chain(
+    identity: ExtensionConflictIdentity,
+    entries: &[(ExtensionId, ContributionMode)],
+) -> Result<(), ExtensionError> {
+    let mut visible = None;
+    for (provider, mode) in entries.iter().copied() {
+        match (visible, mode) {
+            (None, ContributionMode::Exclusive) => visible = Some(provider),
+            (Some(current), ContributionMode::Override { provider: expected })
+                if current == expected =>
+            {
+                visible = Some(provider);
+            }
+            (Some(current), ContributionMode::Exclusive) => {
+                return Err(ExtensionError::ExclusiveConflict {
+                    identity: Box::new(identity),
+                    providers: vec![current, provider].into_boxed_slice(),
+                });
+            }
+            (_, ContributionMode::Override { provider: expected }) => {
+                return Err(ExtensionError::InvalidOverride {
+                    identity: Box::new(identity),
+                    provider: expected,
+                });
+            }
+            (_, ContributionMode::Multiple) => {
+                return Err(ExtensionError::ExclusiveConflict {
+                    identity: Box::new(identity),
+                    providers: entries
+                        .iter()
+                        .map(|(provider, _)| *provider)
+                        .collect::<Vec<_>>()
+                        .into_boxed_slice(),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_staged_resources(
+    app: &Application,
+    staged: &[Extension],
+    departing_owners: &HashSet<crate::owner::OwnerId>,
+) -> Result<BTreeMap<super::ContributionId, ScopeId>, ExtensionError> {
+    let mut inserts = Vec::new();
+    let mut scopes = BTreeMap::new();
+    for extension in staged {
+        for contribution in &extension.contributions {
+            let StagedContribution::Resource(resource) = contribution else {
+                continue;
+            };
+            let scope = app
+                .resolve_extension_scope_target(resource.target)
+                .map_err(ResourceError::from)?;
+            let kind = app.scope_kind(scope).map_err(ResourceError::from)?;
+            inserts.push(ErasedResourceInsert {
+                scope,
+                kind,
+                descriptor: &resource.descriptor,
+                type_id: resource.type_id,
+            });
+            scopes.insert(resource.contribution, scope);
+        }
+    }
+    app.runtime()
+        .resources
+        .borrow()
+        .validate_extension_batch(departing_owners, &inserts)?;
+    Ok(scopes)
+}
+
+fn direct_dependents(snapshot: &ExtensionSnapshot, extension: ExtensionId) -> Vec<ExtensionId> {
+    snapshot
+        .extensions
+        .iter()
+        .filter_map(|(candidate, record)| {
+            record
+                .manifest
+                .dependencies()
+                .iter()
+                .any(|dependency| !dependency.is_optional() && dependency.extension() == extension)
+                .then_some(*candidate)
+        })
+        .collect()
+}
+
+fn dependent_closure(snapshot: &ExtensionSnapshot, extension: ExtensionId) -> Vec<ExtensionId> {
+    let mut pending = vec![extension];
+    let mut removed = BTreeSet::new();
+    while let Some(current) = pending.pop() {
+        if !removed.insert(current) {
+            continue;
+        }
+        pending.extend(direct_dependents(snapshot, current));
+    }
+    removed.into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::extension::{
+        ContributionId, ExtensionManifest, ExtensionRegistrar, ExtensionScopeTarget,
+        ExtensionVersion,
+    };
+    use crate::resource::{
+        Resource, ResourceId, ResourceRetention, ResourceSchema, ResourceScopes,
+    };
+
+    const EXTENSION: ExtensionId = ExtensionId::from_u128(0xfeed);
+    const RESOURCE: Resource<TestResource> = Resource::new(
+        ResourceId::from_u128(0xfee1),
+        "transaction-test-resource",
+        ResourceSchema::new("transaction-test-resource", 1),
+        ResourceScopes::APP,
+        ResourceRetention::Transient,
+    );
+
+    struct TestResource;
+
+    fn extension(version: u16) -> Extension {
+        ExtensionRegistrar::new(ExtensionManifest::new(
+            EXTENSION,
+            "transaction-test-extension",
+            ExtensionVersion::new(1, version, 0),
+        ))
+        .expect("test manifest is valid")
+        .finish()
+    }
+
+    fn extension_with_resource() -> Extension {
+        let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            EXTENSION,
+            "transaction-test-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .expect("test manifest is valid");
+        registrar
+            .provide_resource(
+                ContributionId::from_u128(0xfee2),
+                ExtensionScopeTarget::App,
+                RESOURCE,
+                TestResource,
+            )
+            .unwrap();
+        registrar.finish()
+    }
+
+    #[test]
+    fn active_extension_carrier_requires_safe_point_before_replacement() {
+        let mut app = Application::new();
+        app.install_extension(extension(0)).unwrap();
+        let before = app.extension_graph_fingerprint();
+        let owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let origin = app.owner_origin(owner).unwrap();
+        let active = app
+            .enter_user_code(
+                origin,
+                CodeCarrierKind::FrameLocal,
+                "extension transaction test",
+            )
+            .unwrap();
+
+        let rejected = app.replace_extension(extension(1)).unwrap_err();
+
+        assert!(matches!(
+            rejected.reason(),
+            ExtensionError::SafePointBusy { .. }
+        ));
+        assert_eq!(app.extension_graph_fingerprint(), before);
+        assert!(app.extension_restart_reason().is_none());
+        drop(active);
+    }
+
+    #[test]
+    fn destructive_commit_panic_is_caught_by_the_runtime_gate_guard() {
+        let mut app = Application::new();
+        let mut prepared = app
+            .prepare_install(vec![extension_with_resource()])
+            .unwrap();
+        prepared.resource_scopes.clear();
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _ = app.commit_extension_transaction(prepared);
+        }));
+
+        assert!(panic.is_err());
+        assert!(!app.user_dispatch_open());
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::CommitPanic)
+        );
+        assert_eq!(app.extension_graph_revision(), 0);
+    }
+
+    #[test]
+    fn graph_revision_overflow_is_sticky_restart_instead_of_a_retryable_error() {
+        let mut app = Application::new();
+        app.runtime().extensions.borrow_mut().revision = u64::MAX;
+
+        let rejected = app.install_extension(extension(0)).unwrap_err();
+
+        assert!(matches!(
+            rejected.reason(),
+            ExtensionError::RestartRequired {
+                reason: ExtensionRestartReason::GraphRevisionOverflow
+            }
+        ));
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::GraphRevisionOverflow)
+        );
+        assert!(!app.user_dispatch_open());
+        assert_eq!(app.extension_graph_revision(), u64::MAX);
+    }
+}

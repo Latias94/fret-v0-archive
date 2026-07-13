@@ -8,6 +8,7 @@ use slotmap::SlotMap;
 use crate::application::{Application, RuntimeInner};
 use crate::census::{CarrierId, CodeLease};
 use crate::owner::{CodeOrigin, OwnerError, RuntimeId};
+use crate::restart::RuntimeEntryError;
 
 slotmap::new_key_type! {
     struct EntitySlot;
@@ -28,6 +29,8 @@ impl EntityId {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum EntityError {
+    #[error(transparent)]
+    Runtime(#[from] RuntimeEntryError),
     #[error("entity belongs to another application")]
     WrongApplication,
     #[error("entity {entity:?} is stale")]
@@ -43,6 +46,52 @@ pub enum EntityError {
     #[error(transparent)]
     Owner(#[from] OwnerError),
 }
+
+/// An Entity value rejected before the runtime took ownership of it.
+pub struct RejectedEntity<T> {
+    reason: EntityError,
+    value: T,
+}
+
+impl<T> RejectedEntity<T> {
+    pub(crate) fn new(reason: EntityError, value: T) -> Self {
+        Self { reason, value }
+    }
+
+    pub fn reason(&self) -> &EntityError {
+        &self.reason
+    }
+
+    pub fn value(&self) -> &T {
+        &self.value
+    }
+
+    pub fn into_value(self) -> T {
+        self.value
+    }
+
+    pub fn into_parts(self) -> (EntityError, T) {
+        (self.reason, self.value)
+    }
+}
+
+impl<T> std::fmt::Debug for RejectedEntity<T> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RejectedEntity")
+            .field("reason", &self.reason)
+            .field("value_type", &std::any::type_name::<T>())
+            .finish_non_exhaustive()
+    }
+}
+
+impl<T> std::fmt::Display for RejectedEntity<T> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "Entity value was rejected: {}", self.reason)
+    }
+}
+
+impl<T> std::error::Error for RejectedEntity<T> {}
 
 pub(crate) struct TakenEntity<T> {
     pub(crate) value: Box<T>,
@@ -282,6 +331,13 @@ impl<T> Entity<T> {
         }
     }
 
+    /// Retain another strong handle only while user dispatch is open.
+    pub fn try_clone(&self, app: &Application) -> Result<Self, EntityError> {
+        let runtime = self.runtime_for(app)?;
+        runtime.retain_entity(self.id)?;
+        Ok(Self::new(Rc::downgrade(&runtime), self.id))
+    }
+
     pub fn read<R>(&self, app: &Application, read: impl FnOnce(&T) -> R) -> Result<R, EntityError>
     where
         T: Any,
@@ -364,17 +420,6 @@ impl<T> Entity<T> {
     }
 }
 
-impl<T> Clone for Entity<T> {
-    fn clone(&self) -> Self {
-        if let Some(runtime) = self.runtime.upgrade() {
-            runtime
-                .retain_entity(self.id)
-                .expect("cloning a live Entity must retain its strong count");
-        }
-        Self::new(self.runtime.clone(), self.id)
-    }
-}
-
 impl<T> Drop for Entity<T> {
     fn drop(&mut self) {
         if let Some(runtime) = self.runtime.upgrade() {
@@ -417,10 +462,18 @@ impl<T> WeakEntity<T> {
         self.id
     }
 
-    pub fn upgrade(&self) -> Option<Entity<T>> {
-        let runtime = self.runtime.upgrade()?;
-        runtime.retain_entity(self.id).ok()?;
-        Some(Entity::new(Rc::downgrade(&runtime), self.id))
+    pub fn upgrade(&self, app: &Application) -> Result<Option<Entity<T>>, EntityError> {
+        let Some(runtime) = self.runtime.upgrade() else {
+            return Ok(None);
+        };
+        if !Rc::ptr_eq(&runtime, app.runtime()) {
+            return Err(EntityError::WrongApplication);
+        }
+        match runtime.retain_entity(self.id) {
+            Ok(()) => Ok(Some(Entity::new(Rc::downgrade(&runtime), self.id))),
+            Err(EntityError::Stale { .. }) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 }
 

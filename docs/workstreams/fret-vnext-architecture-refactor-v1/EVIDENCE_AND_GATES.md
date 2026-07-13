@@ -386,6 +386,77 @@ and panic payloads, so moving it behind a Resource-only module would obscure rat
 coupling. A future split should follow a real runtime lifecycle boundary established by U5/U6, not
 an arbitrary line threshold.
 
+## U5 evidence (complete 2026-07-13)
+
+### Transactional Extension gates
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-runtime --no-fail-fast` | Pass: 295 tests across 13 binaries | `crates/fret-runtime/src/extension/`, `crates/fret-runtime/tests/extension_*.rs` |
+| `cargo nextest run --release -p fret-runtime --no-fail-fast` | Pass: 294 tests across 13 binaries | `crates/fret-runtime/` |
+| `cargo nextest run -p fret-runtime --test extension_transactions --test extension_replacement --test extension_dependency_teardown --no-fail-fast` | Pass: 38 tests | `crates/fret-runtime/tests/{extension_transactions,extension_replacement,extension_dependency_teardown}.rs` |
+| `cargo test -p fret-runtime --doc` | Pass: 5 doctests; one unrelated `UiHost` doctest ignored | `crates/fret-runtime/src/extension/registrar.rs` |
+| `cargo clippy -p fret-runtime --all-targets -- -D warnings` | Pass | `crates/fret-runtime/` |
+| `cargo fmt --all -- --check` | Pass | Workspace |
+| `python3 .agents/skills/fret_skills.py validate --strict --check-anchors --check-symbols` | Pass: 19 skills checked | `.agents/skills/` |
+| `python3 tools/check_workstream_catalog.py` | Pass: 544 dedicated directories and 47 standalone notes | `docs/workstreams/README.md` |
+| `python3 tools/check_adr_supersession.py` | Pass: frozen replacement/amendment and vNext domain graph coherent | ADR 0335 and alignment matrix |
+| `python3 tools/check_layering.py` | Pass: 102 package roles and declared dependency edges checked | `docs/dependency-policy.md` |
+| `python3 tools/check_vnext_topology.py` | Pass: 102 classified packages; 22 app-only packages have explicit CI profiles | `tools/vnext/package_disposition.toml` |
+| `python3 tools/check_surface_policy.py --compare-ref 357e06e29eed6ad78967e2c0973145e0e807ab7f` | Pass: no old-surface allowance growth | `tools/vnext/legacy_surface_allowance.toml` |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 357e06e29e --verify-compiled-inventory` | Pass: immutable mechanism baseline and compiled inventory preserved | `tools/vnext/mechanism_baseline.toml` |
+| `git diff --check` | Pass | Working tree |
+
+### Scenario closure
+
+1. Inert registrars and complete-graph validation reject malformed manifests, staging panics,
+   dependency/version/cycle errors, duplicate contribution identities, scope mismatches, Resource
+   conflicts, and command/keymap/menu conflicts before any live graph or Resource revision changes.
+2. Duplicate active or batch-local `ExtensionId` values fail explicitly and return staged ownership
+   without opening an owner or incrementing the graph revision.
+3. Exclusive Resource, command, keymap, menu, and ExtensionPoint overrides require declared
+   authority; legal overrides publish once and uninstall restores the shadowed provider.
+4. Replacement validates v2 while v1 remains live, rejects active execution before close, tears v1
+   down synchronously, publishes one graph revision, and issues one fresh activation capability.
+   Validation failure leaves v1's graph, Resource, revision, and activation capability unchanged.
+5. Non-cascade uninstall names active dependents. Cascade uses reverse dependency topology, drops
+   dependent contributions before providers, and returns the visible graph fingerprint to empty.
+6. Typed multi-provider ExtensionPoints use deterministic topology/priority/stable-ID ordering.
+   Retained entries revalidate scope, descriptor, provider generation, and visibility around decode;
+   `DecodedExtensionPoint<T>` holds an active execution lease for the decoded value's lifetime.
+7. Compile-fail doctests prove the registrar exposes no Application, host, spawn, Subscription, or
+   live-registry capability. Handler installation requires a declared single-use activation token;
+   direct public unregister/provision cannot desynchronize Extension ownership.
+8. Teardown and activation errors/panics preserve the first failure, clean partial handlers in
+   reverse order, and make restart sticky after the destructive boundary. The runtime restart gate
+   rejects new typed/user dispatch while keeping code-free Extension payload diagnostics visible.
+
+### Contract boundary
+
+- U5 implements the synchronous Extension transaction slice. Its pre-close execution preflight
+  covers all `ActiveExecution` and `FrameLocal` carriers, and its close guard blocks new user entry;
+  it is not ADR 0336's complete `LiveCodeSafePoint` or a `QuiescenceProof`.
+- U6 owns Task, Subscription, external-registration cancellation acknowledgement, stale completion,
+  bounded timeout, and executor/query adaptation. No U5 result claims those lifecycles exist.
+- U10 owns the runtime-private single-use teardown capability, old-epoch-zero proof, replay defense,
+  and allocation-free multi-slot patch transaction. Typed Resource materialization in U5 remains
+  restart-guarded after close rather than being described as an infallible live-code patch swap.
+- U15/U24 still own panel/host integration and independently packaged third-party Extension
+  preflight. U5 exposes the mechanism but does not claim the final public facade or packaging proof.
+
+### U5 review closeout
+
+The hardening pass boxed large conflict/error payloads, removed redundant origin validation,
+prevented optional dependencies from granting override authority, made retained ExtensionPoint
+decodes census-bound, caught opening-owner panic cleanup, preconstructed commit maps before close,
+and made handler self-close discard its taken callback without leaking the owner. The full debug
+gate then exposed a regression where ordinary handler panic left the callback busy; restoration now
+runs on every exit path and preserves the callback panic over any secondary cleanup panic. The
+unused `OwnerActivation` restart variant was deleted instead of becoming speculative public API.
+
+U5 is complete. U6 may now build owner-bound work and quiescence on the Extension owner graph,
+runtime entry gate, checked origins, carrier census, and sticky restart substrate.
+
 ## Review tail
 
 Before final closeout, run simplification and independent code review over the full diff, apply

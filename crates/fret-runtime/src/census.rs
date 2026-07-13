@@ -75,6 +75,10 @@ impl CarrierLedger {
         self.owner_counts.contains_key(&owner)
     }
 
+    fn owner_total(&self, owner: OwnerId) -> usize {
+        self.owner_counts.get(&owner).copied().unwrap_or_default()
+    }
+
     pub(crate) fn first_unlisted_owner_carrier(
         &self,
         owners: &[OwnerId],
@@ -150,18 +154,28 @@ impl<'a> Census<'a> {
     pub fn count(&self, origin: CodeOrigin, kind: CodeCarrierKind) -> usize {
         self.ledger.borrow().count(origin, kind)
     }
+
+    /// Total live code-bearing carriers attributed to one owner generation.
+    pub fn owner_total(&self, owner: OwnerId) -> usize {
+        self.ledger.borrow().owner_total(owner)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CensusBlocker {
-    origin: CodeOrigin,
+    owner: OwnerId,
+    epoch: CodeEpoch,
     kind: CodeCarrierKind,
     label: Arc<str>,
 }
 
 impl CensusBlocker {
-    pub fn origin(&self) -> CodeOrigin {
-        self.origin
+    pub fn owner(&self) -> OwnerId {
+        self.owner
+    }
+
+    pub fn epoch(&self) -> CodeEpoch {
+        self.epoch
     }
 
     pub fn kind(&self) -> CodeCarrierKind {
@@ -176,7 +190,8 @@ impl CensusBlocker {
 impl From<&CarrierRecord> for CensusBlocker {
     fn from(record: &CarrierRecord) -> Self {
         Self {
-            origin: record.origin,
+            owner: record.origin.owner(),
+            epoch: record.origin.epoch(),
             kind: record.kind,
             label: Arc::from(record.label),
         }

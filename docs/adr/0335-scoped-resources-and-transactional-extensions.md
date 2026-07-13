@@ -212,17 +212,20 @@ An Extension manifest declares:
   create;
 - its uninstall/replacement and state-migration declarations.
 
-The registrar is a staged-data builder. It may construct code-free descriptors and register
-owner/epoch-bound factory or handler IDs, but it cannot:
+The registrar is a staged-data builder. It may construct code-free descriptors and declare
+owner/epoch-bound factory or handler capabilities, but its API grants no capability to:
 
 - access mutable live application state;
 - escape an `&mut App` or raw runtime store;
 - resolve or mutate live Resources;
 - spawn work or create a Subscription;
-- access a host, renderer, filesystem, network, environment, or external source;
+- access a host, renderer, runtime registry, task executor, or subscription source;
 - publish callbacks or other side effects before commit.
 
-Staging is therefore inert and discardable.
+This is a capability boundary, not a sandbox. Trusted Rust staging code can independently call
+ambient process APIs such as the filesystem, environment, or a networking library; doing so during
+staging violates the Extension contract. Framework-supplied staging APIs remain inert and
+discardable, and external work begins only through post-commit owner-bound activation.
 
 ### 7. Make ExtensionPoints typed and deterministic
 
@@ -396,13 +399,16 @@ It amends:
   leaves no honest recovery after timeout.
 - **Quiesce after commit and roll back on failure:** cancellation and unregistration are not
   reversible.
-- **Allow staging to spawn or perform I/O:** makes validation observable and destroys atomicity.
+- **Expose spawn or external-I/O capabilities through the registrar:** makes validation observable
+  and destroys atomicity. Ambient process I/O remains a trusted-caller contract because Rust cannot
+  sandbox arbitrary staging code.
 - **Keep installer functions as a second public path:** prevents complete contribution attribution
   and uninstall/replacement guarantees.
 
 ## Required Evidence and Gates
 
-The contract is `Partially aligned`. U4 implements the Resource half in `fret-runtime`:
+The contract is `Partially aligned`. U4 implements the Resource half and U5 implements the
+synchronous transactional Extension slice in `fret-runtime`:
 
 - `crates/fret-runtime/src/resource/` owns stable declarations, generational App/Workspace/Window
   scopes, nearest lookup, exact weak slots, checked observation/update, dependency invalidation,
@@ -413,24 +419,41 @@ The contract is `Partially aligned`. U4 implements the Resource half in `fret-ru
   cover scope attachment and ABA, absence/shadowing/revision semantics, rejected-value ownership,
   stale transactions, exact-slot dependency fan-out, post-decode origin revalidation, panic
   restoration, provider poison, snapshots, schema failure, and typed reconstruction across a
-  simulated epoch boundary.
+  simulated epoch boundary;
+- `crates/fret-runtime/src/extension/` owns inert manifests and registrars, stable contribution
+  identities, typed ExtensionPoints, deterministic dependency/override resolution, owner-attributed
+  Resource/command/keymap/menu contributions, single-use handler activation, and staged
+  install/replace/uninstall/cascade transactions;
+- `crates/fret-runtime/src/application.rs` adds a runtime entry gate, a global pre-close
+  `ActiveExecution`/`FrameLocal` preflight, synchronous owner teardown, and sticky restart evidence
+  for failures after the destructive boundary;
+- `crates/fret-runtime/tests/{extension_transactions,extension_replacement,extension_dependency_teardown,runtime_restart_gate}.rs`
+  cover invisible rejection, dependency and identity conflicts, deterministic ordering, retained
+  point-entry fencing, replacement/uninstall/cascade visibility, capability ownership, teardown
+  panic, activation failure, and restart-gate behavior.
 
-The Resource requirements above are satisfied by U4. Full alignment still requires:
+U5 completes complete-graph validation and synchronous contribution visibility. It deliberately
+does not claim the ADR 0336 `LiveCodeSafePoint` or full quiescence: the current preflight rejects
+live execution before closing, but Task, Subscription, external registration, cancellation
+acknowledgement, bounded waits, and old-epoch-zero proof do not exist yet. Typed Resource
+materialization is guarded after close and forces restart if it panics; it is not yet the
+allocation-free multi-slot patch transaction owned by U10.
 
-- complete-graph Extension conflict/dependency/cycle/order tests;
-- staging capability compile-fail tests proving no mutable app, host, spawn, or external I/O access;
-- install/replace/uninstall/cascade registry fingerprint tests;
-- quiescence timeout, external unregister uncertainty, and drop-panic tests proving no registry
-  mutation before destructive close and restart afterward;
-- owner attribution and zero-residue diagnostics for every contribution category;
+Full alignment still requires:
+
+- U6 owner-bound Task/Subscription/registry lifecycles, cancellation acknowledgement, stale
+  completion rejection, external unregister handling, bounded timeout, and `QuiescenceProof`;
+- U10 runtime-private `LiveCodeSafePoint`, single-use teardown capability, allocation-free
+  multi-Resource snapshot/swap, restore replay defense, and real patch-epoch coordination;
+- panel, host, and external-registration contribution integration plus zero-residue diagnostics for
+  every contribution category;
 - an independently packaged third-party Extension that contributes a Resource, command, menu,
   custom ExtensionPoint, and official panel descriptor through public APIs only.
 
-U5 owns the complete transactional Extension graph and must narrow direct attributed Resource
-provision to its staged commit path. U6 owns Task/Subscription quiescence. U10 owns the single-use
-safe-point/teardown capability, multi-Resource snapshot transaction, restore replay defense, and
-real patch-epoch coordination. Until those units land, the U4 snapshot API is not evidence of an
-atomic Extension replacement or live-code patch.
+U6 owns Task/Subscription quiescence. U10 owns the stronger safe-point/teardown capability,
+multi-Resource snapshot transaction, restore replay defense, and real patch-epoch coordination.
+Until those units land, the U4 snapshot API and U5 execution preflight are not evidence of an atomic
+live-code patch.
 
 ## Reference Evidence
 

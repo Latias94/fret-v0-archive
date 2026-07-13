@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use fret_runtime::application::Application;
 use fret_runtime::census::CodeCarrierKind;
-use fret_runtime::owner::{OwnerKind, OwnerState};
+use fret_runtime::owner::OwnerState;
 use fret_runtime::resource::{
     Resource, ResourceCodecError, ResourceError, ResourceId, ResourceMigrationError,
     ResourceMigrationRegistry, ResourceRestoreError, ResourceScopes, ResourceSnapshot,
@@ -176,7 +176,7 @@ fn snapshot_failure_leaves_the_typed_slot_live_and_unchanged() {
         .unwrap();
     let revision = slot.revision(&app).unwrap();
     let origin = app.origin();
-    let entity = app.new_entity(());
+    let entity = app.new_entity(()).unwrap();
     let dependency = app
         .observe_resource(scope, OLD_SETTINGS)
         .unwrap()
@@ -226,7 +226,7 @@ fn snapshot_encode_panic_restores_a_poisoned_slot_without_notifications() {
             },
         )
         .unwrap();
-    let entity = app.new_entity(());
+    let entity = app.new_entity(()).unwrap();
     let dependency = app
         .observe_resource(scope, OLD_SETTINGS)
         .unwrap()
@@ -275,7 +275,7 @@ fn successful_snapshot_take_removes_the_slot_and_invalidates_dependents() {
             },
         )
         .unwrap();
-    let entity = app.new_entity(());
+    let entity = app.new_entity(()).unwrap();
     let dependency = app
         .observe_resource(scope, OLD_SETTINGS)
         .unwrap()
@@ -302,14 +302,11 @@ fn snapshot_drop_panic_is_destructive_and_fail_closed() {
     let drops = Rc::new(Cell::new(0));
     let encoded = Cell::new(0);
     let mut app = Application::new();
-    let provider = app
-        .create_owner(OwnerKind::Extension, Some(app.owner()))
-        .unwrap();
-    let origin = app.owner_origin(provider).unwrap();
+    let provider = app.owner();
+    let origin = app.origin();
     let scope = app.app_scope();
     let slot = app
-        .provide_resource_from(
-            origin,
+        .provide_resource(
             scope,
             SNAPSHOT_DROP_PANIC,
             SnapshotDropPanic {
@@ -317,7 +314,7 @@ fn snapshot_drop_panic_is_destructive_and_fail_closed() {
             },
         )
         .unwrap();
-    let entity = app.new_entity(());
+    let entity = app.new_entity(()).unwrap();
     let dependency = app
         .observe_resource(scope, SNAPSHOT_DROP_PANIC)
         .unwrap()
@@ -347,7 +344,9 @@ fn snapshot_drop_panic_is_destructive_and_fail_closed() {
     assert_eq!(app.census().count(origin, CodeCarrierKind::TypedState), 1);
     let census = app.check_epoch_empty(origin.epoch()).unwrap_err();
     assert!(census.blockers().iter().any(|blocker| {
-        blocker.origin() == origin && blocker.kind() == CodeCarrierKind::TypedState
+        blocker.owner() == origin.owner()
+            && blocker.epoch() == origin.epoch()
+            && blocker.kind() == CodeCarrierKind::TypedState
     }));
     let changes = app.take_resource_changes();
     assert_eq!(changes.len(), 1);
@@ -412,59 +411,6 @@ fn resource_handles_reject_foreign_and_destroyed_applications_before_encoding() 
 }
 
 #[test]
-fn restore_rejects_non_provider_owner_before_decode() {
-    let mut old_app = Application::new();
-    let old_scope = old_app.app_scope();
-    let old_slot = old_app
-        .provide_resource(
-            old_scope,
-            OLD_SETTINGS,
-            OldSettings {
-                draft: "recovery".to_owned(),
-                drops: Rc::new(Cell::new(0)),
-            },
-        )
-        .unwrap();
-    let snapshot = old_app
-        .take_resource_snapshot(&old_slot, |settings| Ok(settings.draft.as_bytes().to_vec()))
-        .unwrap();
-
-    let mut app = Application::new();
-    let scope = app.app_scope();
-    let owner = app
-        .create_owner(OwnerKind::Entity, Some(app.owner()))
-        .unwrap();
-    let origin = app.owner_origin(owner).unwrap();
-    let decoded = Cell::new(false);
-    let result = app.restore_resource_from(
-        origin,
-        scope,
-        OLD_SETTINGS,
-        &snapshot,
-        &ResourceMigrationRegistry::new(),
-        |_, _| {
-            decoded.set(true);
-            unreachable!("invalid provider owner must reject before decode")
-        },
-    );
-
-    assert!(matches!(
-        result,
-        Err(ResourceRestoreError::Resource(
-            ResourceError::InvalidProviderOwner {
-                owner: rejected,
-                kind: OwnerKind::Entity,
-            }
-        )) if rejected == owner
-    ));
-    assert!(!decoded.get());
-    assert!(app.take_resource_changes().is_empty());
-    assert_eq!(app.census().count(origin, CodeCarrierKind::TypedState), 0);
-    app.begin_owner_close(owner).unwrap();
-    app.finish_owner_close(owner).unwrap();
-}
-
-#[test]
 fn failed_restores_leave_target_unchanged_and_preserve_snapshot_for_retry() {
     let drops = Rc::new(Cell::new(0));
     let mut old_app = Application::new();
@@ -486,7 +432,7 @@ fn failed_restores_leave_target_unchanged_and_preserve_snapshot_for_retry() {
     let mut new_app = Application::new();
     let new_scope = new_app.app_scope();
     let new_origin = new_app.origin();
-    let consumer = new_app.new_entity(());
+    let consumer = new_app.new_entity(()).unwrap();
     let absence = new_app
         .observe_optional_resource(new_scope, NEW_SETTINGS)
         .unwrap()
@@ -596,7 +542,7 @@ fn restore_decode_panic_poisons_target_without_publishing_partial_state() {
     let mut app = Application::new();
     let scope = app.app_scope();
     let origin = app.origin();
-    let consumer = app.new_entity(());
+    let consumer = app.new_entity(()).unwrap();
     let absence = app
         .observe_optional_resource(scope, NEW_SETTINGS)
         .unwrap()

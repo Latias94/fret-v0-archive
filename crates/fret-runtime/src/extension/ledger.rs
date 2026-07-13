@@ -1,0 +1,901 @@
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use crate::CommandId;
+use crate::code_epoch::CodeEpoch;
+use crate::commands::CommandMeta;
+use crate::handler::HandlerId;
+use crate::keymap::{Binding, KeymapBindingSignature};
+use crate::menu::{Menu, MenuRole};
+use crate::owner::{CodeOrigin, OwnerError, OwnerId};
+use crate::resource::{OwnedResourceDescriptor, ResourceError, ScopeId};
+use crate::restart::RuntimeEntryError;
+
+use super::registrar::{
+    CapabilityContribution, CommandContribution, KeymapContribution, MenuContribution,
+    PointContribution, PointDeclaration, StagedContribution,
+};
+use super::{
+    ContributionId, Extension, ExtensionId, ExtensionManifest, ExtensionPoint, ExtensionPointEntry,
+    ExtensionPointError, ExtensionPointId, ExtensionScopeTarget,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ResourceContributionRecord {
+    pub(crate) contribution: ContributionId,
+    pub(crate) target: ExtensionScopeTarget,
+    pub(crate) descriptor: OwnedResourceDescriptor,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ExtensionRecord {
+    pub(crate) manifest: ExtensionManifest,
+    pub(crate) resources: Vec<ResourceContributionRecord>,
+    pub(crate) commands: Vec<CommandContribution>,
+    pub(crate) keymaps: Vec<KeymapContribution>,
+    pub(crate) menus: Vec<MenuContribution>,
+    pub(crate) point_declarations: Vec<PointDeclaration>,
+    pub(crate) point_entries: Vec<PointContribution>,
+    pub(crate) capabilities: Vec<CapabilityContribution>,
+}
+
+impl ExtensionRecord {
+    pub(crate) fn from_extension(extension: &Extension) -> Self {
+        let mut record = Self {
+            manifest: extension.manifest.clone(),
+            resources: Vec::new(),
+            commands: Vec::new(),
+            keymaps: Vec::new(),
+            menus: Vec::new(),
+            point_declarations: Vec::new(),
+            point_entries: Vec::new(),
+            capabilities: Vec::new(),
+        };
+        for contribution in &extension.contributions {
+            match contribution {
+                StagedContribution::Resource(resource) => {
+                    record.resources.push(ResourceContributionRecord {
+                        contribution: resource.contribution,
+                        target: resource.target,
+                        descriptor: resource.descriptor.clone(),
+                    });
+                }
+                StagedContribution::Command(command) => record.commands.push(command.clone()),
+                StagedContribution::Keymap(keymap) => record.keymaps.push(keymap.clone()),
+                StagedContribution::Menu(menu) => record.menus.push(menu.clone()),
+                StagedContribution::PointDeclaration(point) => {
+                    record.point_declarations.push(point.clone());
+                }
+                StagedContribution::PointEntry(entry) => {
+                    record.point_entries.push(entry.clone());
+                }
+                StagedContribution::Capability(capability) => {
+                    record.capabilities.push(*capability);
+                }
+            }
+        }
+        record.sort_contributions();
+        record
+    }
+
+    fn sort_contributions(&mut self) {
+        self.resources.sort_by_key(|value| value.contribution);
+        self.commands.sort_by_key(|value| value.contribution);
+        self.keymaps.sort_by_key(|value| value.contribution);
+        self.menus.sort_by_key(|value| value.contribution);
+        self.point_declarations
+            .sort_by_key(|value| value.contribution);
+        self.point_entries.sort_by_key(|value| value.contribution);
+        self.capabilities.sort_by_key(|value| value.contribution);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct ExtensionSnapshot {
+    pub(crate) extensions: BTreeMap<ExtensionId, ExtensionRecord>,
+    pub(crate) topology: Vec<ExtensionId>,
+}
+
+impl ExtensionSnapshot {
+    pub(crate) fn command(&self, command: &CommandId) -> Option<ExtensionCommand> {
+        self.topology
+            .iter()
+            .filter_map(|extension| {
+                self.extensions.get(extension).and_then(|record| {
+                    record
+                        .commands
+                        .iter()
+                        .rfind(|entry| &entry.command == command)
+                        .map(|entry| ExtensionCommand {
+                            provider: *extension,
+                            contribution: entry.contribution,
+                            command: entry.command.clone(),
+                            metadata: entry.metadata.clone(),
+                        })
+                })
+            })
+            .next_back()
+    }
+
+    pub(crate) fn point_entries<T>(
+        &self,
+        scope: ScopeId,
+        scope_kind: crate::resource::ScopeKind,
+        scope_key: crate::resource::ScopeKey,
+        point: ExtensionPoint<T>,
+        owners: &BTreeMap<ExtensionId, Option<OwnerId>>,
+        epoch: CodeEpoch,
+    ) -> Result<Vec<ExtensionPointEntry<T>>, ExtensionPointError> {
+        let expected = point.descriptor();
+        let declaration = self.extensions.values().find_map(|record| {
+            record
+                .point_declarations
+                .iter()
+                .find(|declaration| declaration.descriptor.id == point.id())
+        });
+        let Some(declaration) = declaration else {
+            return Err(ExtensionPointError::Missing { point: point.id() });
+        };
+        if declaration.descriptor != expected {
+            return Err(ExtensionPointError::DeclarationConflict { point: point.id() });
+        }
+        let mut entries = Vec::new();
+        for provider in &self.topology {
+            let Some(record) = self.extensions.get(provider) else {
+                continue;
+            };
+            let mut provider_entries: Vec<_> = record
+                .point_entries
+                .iter()
+                .filter(|entry| {
+                    entry.point.id == point.id()
+                        && entry.target.kind() == scope_kind
+                        && entry.target.key() == scope_key
+                })
+                .collect();
+            provider_entries.sort_by_key(|entry| (Reverse(entry.priority), entry.contribution));
+            let Some(owner) = owners.get(provider).copied().flatten() else {
+                return Err(ExtensionPointError::ProviderUnavailable {
+                    provider: *provider,
+                });
+            };
+            entries.extend(provider_entries.into_iter().map(|entry| {
+                ExtensionPointEntry::new(
+                    entry.point.clone(),
+                    *provider,
+                    CodeOrigin::new(owner, epoch),
+                    entry.contribution,
+                    scope,
+                    entry.payload.clone(),
+                )
+            }));
+        }
+        if expected.cardinality == super::ExtensionPointCardinality::Exclusive {
+            let mut visible = None;
+            for entry in entries {
+                visible = Some(entry);
+            }
+            return Ok(visible.into_iter().collect());
+        }
+        Ok(entries)
+    }
+
+    pub(crate) fn validate_retained_point_entry<T>(
+        &self,
+        entry: &ExtensionPointEntry<T>,
+        scope_kind: crate::resource::ScopeKind,
+        scope_key: crate::resource::ScopeKey,
+        owners: &BTreeMap<ExtensionId, Option<OwnerId>>,
+    ) -> Result<(), ExtensionPointError> {
+        let declaration = self.extensions.values().find_map(|record| {
+            record
+                .point_declarations
+                .iter()
+                .find(|declaration| declaration.descriptor.id == entry.point_id())
+        });
+        let Some(declaration) = declaration else {
+            return Err(ExtensionPointError::Missing {
+                point: entry.point_id(),
+            });
+        };
+        if declaration.descriptor != *entry.descriptor() {
+            return Err(ExtensionPointError::DeclarationConflict {
+                point: entry.point_id(),
+            });
+        }
+        let Some(owner) = owners.get(&entry.provider()).copied().flatten() else {
+            return Err(ExtensionPointError::ProviderUnavailable {
+                provider: entry.provider(),
+            });
+        };
+        if owner != entry.origin().owner() {
+            return Err(ExtensionPointError::ProviderUnavailable {
+                provider: entry.provider(),
+            });
+        }
+        let Some(record) = self.extensions.get(&entry.provider()) else {
+            return Err(ExtensionPointError::ProviderUnavailable {
+                provider: entry.provider(),
+            });
+        };
+        let matches_target =
+            |target: ExtensionScopeTarget| target.kind() == scope_kind && target.key() == scope_key;
+        let mut current = Vec::new();
+        for provider in &self.topology {
+            let Some(provider_record) = self.extensions.get(provider) else {
+                continue;
+            };
+            let mut contributions: Vec<_> = provider_record
+                .point_entries
+                .iter()
+                .filter(|contribution| {
+                    contribution.point.id == entry.point_id() && matches_target(contribution.target)
+                })
+                .collect();
+            contributions.sort_by_key(|contribution| {
+                (Reverse(contribution.priority), contribution.contribution)
+            });
+            current.extend(
+                contributions
+                    .into_iter()
+                    .map(|contribution| (*provider, contribution.contribution)),
+            );
+        }
+        if !current.contains(&(record.manifest.id(), entry.contribution())) {
+            return Err(ExtensionPointError::EntryUnavailable {
+                point: entry.point_id(),
+                provider: entry.provider(),
+                contribution: entry.contribution(),
+            });
+        }
+        if entry.descriptor().cardinality == super::ExtensionPointCardinality::Exclusive
+            && current.last().copied() != Some((entry.provider(), entry.contribution()))
+        {
+            return Err(ExtensionPointError::EntryUnavailable {
+                point: entry.point_id(),
+                provider: entry.provider(),
+                contribution: entry.contribution(),
+            });
+        }
+        Ok(())
+    }
+
+    pub(crate) fn keymap_entries(&self) -> Vec<ExtensionKeymapEntry> {
+        let mut entries = Vec::new();
+        for provider in &self.topology {
+            let Some(record) = self.extensions.get(provider) else {
+                continue;
+            };
+            let mut provider_entries: Vec<_> = record.keymaps.iter().collect();
+            provider_entries.sort_by_key(|entry| (Reverse(entry.priority), entry.contribution));
+            entries.extend(
+                provider_entries
+                    .into_iter()
+                    .map(|entry| ExtensionKeymapEntry {
+                        provider: *provider,
+                        contribution: entry.contribution,
+                        binding: entry.binding.clone(),
+                        mode: entry.mode,
+                    }),
+            );
+        }
+        visible_keymap_entries(entries)
+    }
+
+    pub(crate) fn menu_entries(&self) -> Vec<ExtensionMenuEntry> {
+        let mut entries = Vec::new();
+        for provider in &self.topology {
+            let Some(record) = self.extensions.get(provider) else {
+                continue;
+            };
+            let mut provider_entries: Vec<_> = record.menus.iter().collect();
+            provider_entries.sort_by_key(|entry| (Reverse(entry.priority), entry.contribution));
+            entries.extend(
+                provider_entries
+                    .into_iter()
+                    .map(|entry| ExtensionMenuEntry {
+                        provider: *provider,
+                        contribution: entry.contribution,
+                        menu: entry.menu.clone(),
+                        mode: entry.mode,
+                    }),
+            );
+        }
+        visible_menu_entries(entries)
+    }
+}
+
+fn visible_keymap_entries(entries: Vec<ExtensionKeymapEntry>) -> Vec<ExtensionKeymapEntry> {
+    let mut visible = Vec::new();
+    for entry in entries {
+        let signature = KeymapBindingSignature {
+            platform: entry.binding.platform,
+            sequence: entry.binding.sequence.clone(),
+            when: entry.binding.when.clone(),
+        };
+        if entry.mode == super::ContributionMode::Multiple {
+            visible.push(entry);
+        } else if let Some(position) = visible.iter().position(|current: &ExtensionKeymapEntry| {
+            current.binding.platform == signature.platform
+                && current.binding.sequence == signature.sequence
+                && current.binding.when == signature.when
+        }) {
+            visible[position] = entry;
+        } else {
+            visible.push(entry);
+        }
+    }
+    visible
+}
+
+fn visible_menu_entries(entries: Vec<ExtensionMenuEntry>) -> Vec<ExtensionMenuEntry> {
+    let mut visible = Vec::new();
+    for entry in entries {
+        if entry.mode == super::ContributionMode::Multiple {
+            visible.push(entry);
+        } else if let Some(position) = visible.iter().position(|current: &ExtensionMenuEntry| {
+            current.menu.title == entry.menu.title && current.menu.role == entry.menu.role
+        }) {
+            visible[position] = entry;
+        } else {
+            visible.push(entry);
+        }
+    }
+    visible
+}
+
+pub(crate) struct LiveExtensionState {
+    pub(crate) snapshot: Arc<ExtensionSnapshot>,
+    pub(crate) owners: BTreeMap<ExtensionId, Option<OwnerId>>,
+    pub(crate) activated_capabilities: BTreeMap<ExtensionId, ActivatedCapabilities>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct ActivatedCapabilities {
+    owner: OwnerId,
+    handlers: BTreeMap<ContributionId, Option<HandlerId>>,
+}
+
+impl Default for LiveExtensionState {
+    fn default() -> Self {
+        Self {
+            snapshot: Arc::new(ExtensionSnapshot::default()),
+            owners: BTreeMap::new(),
+            activated_capabilities: BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct ExtensionLedger {
+    pub(crate) live: LiveExtensionState,
+    pub(crate) revision: u64,
+}
+
+impl ExtensionLedger {
+    pub(crate) fn has_scope_contribution(&self, target: ExtensionScopeTarget) -> bool {
+        self.live.snapshot.extensions.values().any(|record| {
+            record
+                .resources
+                .iter()
+                .any(|resource| resource.target == target)
+                || record
+                    .point_entries
+                    .iter()
+                    .any(|entry| entry.target == target)
+        })
+    }
+
+    pub(crate) fn owner(&self, extension: ExtensionId) -> Result<OwnerId, ExtensionError> {
+        let Some(owner) = self.live.owners.get(&extension) else {
+            return Err(ExtensionError::MissingExtension { extension });
+        };
+        owner.ok_or(ExtensionError::OwnerMappingMissing { extension })
+    }
+
+    pub(crate) fn validate_activation(
+        &self,
+        extension: ExtensionId,
+        origin: crate::owner::CodeOrigin,
+    ) -> Result<(), ExtensionError> {
+        let owner = self.owner(extension)?;
+        if owner != origin.owner() {
+            return Err(ExtensionError::StaleActivation { extension });
+        }
+        Ok(())
+    }
+
+    pub(crate) fn claim_capability(
+        &mut self,
+        extension: ExtensionId,
+        origin: crate::owner::CodeOrigin,
+        contribution: ContributionId,
+        kind: super::ExtensionContributionKind,
+    ) -> Result<(), ExtensionError> {
+        self.validate_activation(extension, origin)?;
+        let record = self
+            .live
+            .snapshot
+            .extensions
+            .get(&extension)
+            .ok_or(ExtensionError::MissingExtension { extension })?;
+        let declared = record
+            .capabilities
+            .iter()
+            .any(|capability| capability.contribution == contribution && capability.kind == kind);
+        if !declared {
+            return Err(ExtensionError::CapabilityNotDeclared {
+                extension,
+                contribution,
+                kind,
+            });
+        }
+        let owner = origin.owner();
+        let activated = self
+            .live
+            .activated_capabilities
+            .entry(extension)
+            .or_insert_with(|| ActivatedCapabilities {
+                owner,
+                handlers: BTreeMap::new(),
+            });
+        if activated.owner != owner {
+            return Err(ExtensionError::StaleActivation { extension });
+        }
+        if activated.handlers.contains_key(&contribution) {
+            return Err(ExtensionError::CapabilityAlreadyActivated {
+                extension,
+                contribution,
+            });
+        }
+        activated.handlers.insert(contribution, None);
+        Ok(())
+    }
+
+    pub(crate) fn bind_handler_capability(
+        &mut self,
+        extension: ExtensionId,
+        origin: crate::owner::CodeOrigin,
+        contribution: ContributionId,
+        handler: HandlerId,
+    ) -> Result<(), ExtensionError> {
+        let activated = self.live.activated_capabilities.get_mut(&extension).ok_or(
+            ExtensionError::CapabilityNotReserved {
+                extension,
+                contribution,
+            },
+        )?;
+        if activated.owner != origin.owner() {
+            return Err(ExtensionError::StaleActivation { extension });
+        }
+        let reserved = activated.handlers.get_mut(&contribution).ok_or(
+            ExtensionError::CapabilityNotReserved {
+                extension,
+                contribution,
+            },
+        )?;
+        if reserved.replace(handler).is_some() {
+            return Err(ExtensionError::CapabilityAlreadyActivated {
+                extension,
+                contribution,
+            });
+        }
+        Ok(())
+    }
+
+    pub(crate) fn release_unbound_capability(
+        &mut self,
+        extension: ExtensionId,
+        origin: crate::owner::CodeOrigin,
+        contribution: ContributionId,
+    ) {
+        let remove_extension = self
+            .live
+            .activated_capabilities
+            .get_mut(&extension)
+            .is_some_and(|activated| {
+                if activated.owner != origin.owner() {
+                    return false;
+                }
+                activated.handlers.remove(&contribution);
+                activated.handlers.is_empty()
+            });
+        if remove_extension {
+            self.live.activated_capabilities.remove(&extension);
+        }
+    }
+
+    pub(crate) fn handler_capability(
+        &self,
+        handler: HandlerId,
+    ) -> Option<(ExtensionId, crate::owner::CodeOrigin, ContributionId)> {
+        self.live
+            .activated_capabilities
+            .iter()
+            .find_map(|(extension, activated)| {
+                activated
+                    .handlers
+                    .iter()
+                    .find_map(|(contribution, candidate)| {
+                        (*candidate == Some(handler)).then_some((
+                            *extension,
+                            handler.origin(),
+                            *contribution,
+                        ))
+                    })
+            })
+    }
+
+    pub(crate) fn release_handler_capability(&mut self, handler: HandlerId) {
+        let Some((extension, _, contribution)) = self.handler_capability(handler) else {
+            return;
+        };
+        let remove_extension = self
+            .live
+            .activated_capabilities
+            .get_mut(&extension)
+            .is_some_and(|activated| {
+                activated.handlers.remove(&contribution);
+                activated.handlers.is_empty()
+            });
+        if remove_extension {
+            self.live.activated_capabilities.remove(&extension);
+        }
+    }
+
+    pub(crate) fn retained_activations(
+        &self,
+        owners: &BTreeMap<ExtensionId, Option<OwnerId>>,
+    ) -> BTreeMap<ExtensionId, ActivatedCapabilities> {
+        self.live
+            .activated_capabilities
+            .iter()
+            .filter(|(extension, activated)| {
+                owners.get(extension).copied().flatten() == Some(activated.owner)
+            })
+            .map(|(extension, activated)| (*extension, activated.clone()))
+            .collect()
+    }
+}
+
+/// Opaque, exact content fingerprint for the live Extension contribution graph.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ExtensionGraphFingerprint {
+    records: Vec<(ExtensionId, ExtensionRecord)>,
+}
+
+impl ExtensionGraphFingerprint {
+    pub(crate) fn from_snapshot(snapshot: &ExtensionSnapshot) -> Self {
+        Self {
+            records: snapshot
+                .extensions
+                .iter()
+                .map(|(id, record)| (*id, record.clone()))
+                .collect(),
+        }
+    }
+
+    pub fn extension_count(&self) -> usize {
+        self.records.len()
+    }
+}
+
+impl std::fmt::Debug for ExtensionGraphFingerprint {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ExtensionGraphFingerprint")
+            .field("extension_count", &self.records.len())
+            .finish()
+    }
+}
+
+/// Visible command metadata plus its owning Extension identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtensionCommand {
+    provider: ExtensionId,
+    contribution: ContributionId,
+    command: CommandId,
+    metadata: CommandMeta,
+}
+
+impl ExtensionCommand {
+    pub const fn provider(&self) -> ExtensionId {
+        self.provider
+    }
+
+    pub const fn contribution(&self) -> ContributionId {
+        self.contribution
+    }
+
+    pub fn command(&self) -> &CommandId {
+        &self.command
+    }
+
+    pub fn metadata(&self) -> &CommandMeta {
+        &self.metadata
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtensionKeymapEntry {
+    provider: ExtensionId,
+    contribution: ContributionId,
+    binding: Binding,
+    mode: super::ContributionMode,
+}
+
+impl ExtensionKeymapEntry {
+    pub const fn provider(&self) -> ExtensionId {
+        self.provider
+    }
+
+    pub const fn contribution(&self) -> ContributionId {
+        self.contribution
+    }
+
+    pub fn binding(&self) -> &Binding {
+        &self.binding
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtensionMenuEntry {
+    provider: ExtensionId,
+    contribution: ContributionId,
+    menu: Menu,
+    mode: super::ContributionMode,
+}
+
+impl ExtensionMenuEntry {
+    pub const fn provider(&self) -> ExtensionId {
+        self.provider
+    }
+
+    pub const fn contribution(&self) -> ContributionId {
+        self.contribution
+    }
+
+    pub fn menu(&self) -> &Menu {
+        &self.menu
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cascade {
+    Dependents,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ExtensionRestartReason {
+    ActivationFailed {
+        extension: ExtensionId,
+    },
+    ActivationPanic {
+        extension: ExtensionId,
+    },
+    CommitPanic,
+    GraphRevisionOverflow,
+    ActiveCarrier {
+        extension: ExtensionId,
+    },
+    TeardownPanic {
+        extension: ExtensionId,
+    },
+    OwnerTeardown {
+        extension: ExtensionId,
+        error: OwnerError,
+    },
+    OwnerMappingMissing {
+        extension: ExtensionId,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ExtensionConflictIdentity {
+    Command(CommandId),
+    Keymap(KeymapBindingSignature),
+    Menu {
+        title: Arc<str>,
+        role: Option<MenuRole>,
+    },
+    Resource {
+        resource: crate::resource::ResourceId,
+        target: ExtensionScopeTarget,
+    },
+    ExtensionPoint(ExtensionPointId),
+    ExtensionPointEntry {
+        point: ExtensionPointId,
+        target: ExtensionScopeTarget,
+    },
+    Contribution(ContributionId),
+}
+
+/// Complete validation or destructive-boundary failure for one Extension transaction.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum ExtensionError {
+    #[error("Extension {extension} is already installed")]
+    DuplicateExtension { extension: ExtensionId },
+    #[error("Extension install batch must not be empty")]
+    EmptyBatch,
+    #[error("Extension {extension} is not installed")]
+    MissingExtension { extension: ExtensionId },
+    #[error("Extension {extension} requires missing dependency {dependency}")]
+    MissingDependency {
+        extension: ExtensionId,
+        dependency: ExtensionId,
+    },
+    #[error("Extension {extension} has an incompatible version of dependency {dependency}")]
+    DependencyVersionMismatch {
+        extension: ExtensionId,
+        dependency: ExtensionId,
+    },
+    #[error("Extension dependency cycle contains {extensions:?}")]
+    DependencyCycle { extensions: Vec<ExtensionId> },
+    #[error("Extension {extension} cannot be removed while {dependents:?} depend on it")]
+    ActiveDependents {
+        extension: ExtensionId,
+        dependents: Vec<ExtensionId>,
+    },
+    #[error("replacement Extension {extension} version must advance beyond {current:?}")]
+    ReplacementVersionNotNewer {
+        extension: ExtensionId,
+        current: super::ExtensionVersion,
+    },
+    #[error("Extension {extension} does not support this runtime contract")]
+    RuntimeContractMismatch { extension: ExtensionId },
+    #[error("duplicate contribution identity {identity:?}")]
+    ContributionIdentityConflict {
+        identity: Box<ExtensionConflictIdentity>,
+    },
+    #[error("exclusive contribution {identity:?} conflicts between {providers:?}")]
+    ExclusiveConflict {
+        identity: Box<ExtensionConflictIdentity>,
+        providers: Box<[ExtensionId]>,
+    },
+    #[error("contribution {identity:?} declares an invalid override of {provider}")]
+    InvalidOverride {
+        identity: Box<ExtensionConflictIdentity>,
+        provider: ExtensionId,
+    },
+    #[error(
+        "Extension {extension} contributes to point {point} without depending on owner {owner}"
+    )]
+    PointOwnerDependencyMissing {
+        extension: ExtensionId,
+        point: ExtensionPointId,
+        owner: ExtensionId,
+    },
+    #[error("Extension transaction is waiting for owner {owner:?} to leave user execution")]
+    SafePointBusy { owner: OwnerId },
+    #[error("live Extension {extension} has no owner mapping")]
+    OwnerMappingMissing { extension: ExtensionId },
+    #[error("the activation ticket for Extension {extension} is stale")]
+    StaleActivation { extension: ExtensionId },
+    #[error("Extension {extension} did not declare {kind:?} capability {contribution}")]
+    CapabilityNotDeclared {
+        extension: ExtensionId,
+        contribution: ContributionId,
+        kind: super::ExtensionContributionKind,
+    },
+    #[error("Extension {extension} capability {contribution} is already active")]
+    CapabilityAlreadyActivated {
+        extension: ExtensionId,
+        contribution: ContributionId,
+    },
+    #[error("Extension {extension} capability {contribution} has no pending reservation")]
+    CapabilityNotReserved {
+        extension: ExtensionId,
+        contribution: ContributionId,
+    },
+    #[error(transparent)]
+    Resource(#[from] ResourceError),
+    #[error(transparent)]
+    Point(#[from] ExtensionPointError),
+    #[error(transparent)]
+    Owner(#[from] OwnerError),
+    #[error("Extension transaction crossed its destructive boundary: {reason:?}")]
+    RestartRequired { reason: ExtensionRestartReason },
+    #[error(transparent)]
+    RuntimeUnavailable(#[from] RuntimeEntryError),
+}
+
+/// Caller-owned staged Extensions returned when a transaction does not commit.
+pub struct RejectedExtensions {
+    reason: ExtensionError,
+    extensions: Vec<Extension>,
+}
+
+impl RejectedExtensions {
+    pub(crate) fn new(reason: ExtensionError, extensions: Vec<Extension>) -> Self {
+        Self { reason, extensions }
+    }
+
+    pub fn reason(&self) -> &ExtensionError {
+        &self.reason
+    }
+
+    pub fn extensions(&self) -> &[Extension] {
+        &self.extensions
+    }
+
+    pub fn into_extensions(self) -> Vec<Extension> {
+        self.extensions
+    }
+}
+
+impl std::fmt::Debug for RejectedExtensions {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RejectedExtensions")
+            .field("reason", &self.reason)
+            .field("extension_count", &self.extensions.len())
+            .finish()
+    }
+}
+
+/// Observable result of one successful graph snapshot swap.
+pub struct ExtensionCommit {
+    revision: u64,
+    installed: Vec<ExtensionId>,
+    replaced: Vec<ExtensionId>,
+    removed: Vec<ExtensionId>,
+    activations: BTreeMap<ExtensionId, super::ExtensionActivation>,
+}
+
+impl ExtensionCommit {
+    pub(crate) fn new(
+        revision: u64,
+        installed: Vec<ExtensionId>,
+        replaced: Vec<ExtensionId>,
+        removed: Vec<ExtensionId>,
+        activations: BTreeMap<ExtensionId, super::ExtensionActivation>,
+    ) -> Self {
+        Self {
+            revision,
+            installed,
+            replaced,
+            removed,
+            activations,
+        }
+    }
+
+    pub const fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn installed(&self) -> &[ExtensionId] {
+        &self.installed
+    }
+
+    pub fn replaced(&self) -> &[ExtensionId] {
+        &self.replaced
+    }
+
+    pub fn removed(&self) -> &[ExtensionId] {
+        &self.removed
+    }
+
+    pub fn take_activation(
+        &mut self,
+        extension: ExtensionId,
+    ) -> Option<super::ExtensionActivation> {
+        self.activations.remove(&extension)
+    }
+}
+
+impl std::fmt::Debug for ExtensionCommit {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ExtensionCommit")
+            .field("revision", &self.revision)
+            .field("installed", &self.installed)
+            .field("replaced", &self.replaced)
+            .field("removed", &self.removed)
+            .field("pending_activations", &self.activations.keys())
+            .finish()
+    }
+}

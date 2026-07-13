@@ -14,7 +14,8 @@ use crate::code_epoch::{CodeEpoch, CodeEpochError};
 use crate::code_registry::{CodeEntry, TakeCodeError};
 use crate::commands::OriginatedCommand;
 use crate::effect::{Effect, OriginatedEffect};
-use crate::entity::{Entity, EntityError, EntityId, EntityStore, RemovedEntity};
+use crate::entity::{Entity, EntityError, EntityId, EntityStore, RejectedEntity, RemovedEntity};
+use crate::extension::{ExtensionLedger, ExtensionRestartReason};
 use crate::handler::{
     HandlerCx, HandlerError, HandlerFn, HandlerId, HandlerRegistry, HandlerRoute, HandlerTarget,
 };
@@ -24,6 +25,7 @@ use crate::resource::{
     RemovedResource, ResourceDependency, ResourceDependencyGraph, ResourceError,
     ResourceObservationState, ResourceStore, ScopeArena, ScopeId,
 };
+use crate::restart::{RuntimeEntryError, RuntimeGate, RuntimeRestartReason, UserDispatchError};
 
 #[derive(Default)]
 struct ChangedEntities {
@@ -67,12 +69,51 @@ pub(crate) struct RuntimeInner {
     pub(crate) resource_scopes: RefCell<ScopeArena>,
     pub(crate) resources: RefCell<ResourceStore>,
     pub(crate) resource_dependencies: RefCell<ResourceDependencyGraph>,
+    pub(crate) extensions: RefCell<ExtensionLedger>,
     handlers: RefCell<HandlerRegistry>,
     entities: RefCell<EntityStore>,
     changed_entities: RefCell<ChangedEntities>,
     commands: RefCell<Vec<OriginatedCommand>>,
     effects: RefCell<Vec<OriginatedEffect>>,
     pending_owner_reaps: RefCell<Vec<OwnerId>>,
+    runtime_gate: RefCell<RuntimeGate>,
+}
+
+pub(crate) struct ExtensionCloseGuard {
+    runtime: Rc<RuntimeInner>,
+    opening_owners: Vec<OwnerId>,
+    armed: bool,
+}
+
+impl ExtensionCloseGuard {
+    fn begin(
+        runtime: Rc<RuntimeInner>,
+        opening_owners: Vec<OwnerId>,
+    ) -> Result<Self, RuntimeEntryError> {
+        runtime.begin_extension_close()?;
+        Ok(Self {
+            runtime,
+            opening_owners,
+            armed: true,
+        })
+    }
+
+    pub(crate) fn finish(mut self) {
+        self.runtime.finish_extension_close();
+        self.armed = false;
+    }
+}
+
+impl Drop for ExtensionCloseGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            for owner in &self.opening_owners {
+                self.runtime.poison_owner(*owner);
+            }
+            self.runtime
+                .request_restart(ExtensionRestartReason::CommitPanic);
+        }
+    }
 }
 
 impl Default for Application {
@@ -97,12 +138,14 @@ impl Application {
                 resource_scopes: RefCell::new(ScopeArena::new(runtime, root_owner)),
                 resources: RefCell::new(ResourceStore::new(runtime, epoch)),
                 resource_dependencies: RefCell::new(ResourceDependencyGraph::default()),
+                extensions: RefCell::new(ExtensionLedger::default()),
                 handlers: RefCell::new(HandlerRegistry::default()),
                 entities: RefCell::new(EntityStore::new(runtime)),
                 changed_entities: RefCell::new(ChangedEntities::default()),
                 commands: RefCell::new(Vec::new()),
                 effects: RefCell::new(Vec::new()),
                 pending_owner_reaps: RefCell::new(Vec::new()),
+                runtime_gate: RefCell::new(RuntimeGate::Open),
             }),
         }
     }
@@ -119,6 +162,23 @@ impl Application {
         CodeOrigin::new(self.owner(), self.code_epoch())
     }
 
+    /// Returns whether user code and typed-state entry points may still run.
+    pub fn user_dispatch_open(&self) -> bool {
+        matches!(*self.inner.runtime_gate.borrow(), RuntimeGate::Open)
+    }
+
+    /// Returns the first failure that made supervised restart mandatory.
+    pub fn restart_reason(&self) -> Option<RuntimeRestartReason> {
+        match &*self.inner.runtime_gate.borrow() {
+            RuntimeGate::RestartPending(reason) => Some(reason.clone()),
+            RuntimeGate::Open | RuntimeGate::ExtensionClosing => None,
+        }
+    }
+
+    pub(crate) fn require_user_dispatch_open(&self) -> Result<(), RuntimeEntryError> {
+        self.inner.require_user_dispatch_open()
+    }
+
     pub(crate) fn validate_origin(&self, origin: CodeOrigin) -> Result<(), OwnerError> {
         self.inner
             .owners
@@ -126,7 +186,36 @@ impl Application {
             .validate_user_origin(origin, self.code_epoch())
     }
 
-    pub fn create_owner(
+    pub(crate) fn begin_extension_close_guard(
+        &self,
+        opening_owners: Vec<OwnerId>,
+    ) -> Result<ExtensionCloseGuard, RuntimeEntryError> {
+        ExtensionCloseGuard::begin(self.inner.clone(), opening_owners)
+    }
+
+    pub(crate) fn first_executing_owner_outside(
+        &self,
+        excluded_roots: &[OwnerId],
+    ) -> Result<Option<OwnerId>, OwnerError> {
+        let owners = self.inner.owners.borrow();
+        let all = owners.subtree_postorder(self.owner())?;
+        let excluded: HashSet<_> = owners
+            .subtrees_postorder(excluded_roots)?
+            .into_iter()
+            .collect();
+        drop(owners);
+        let candidates = all
+            .into_iter()
+            .filter(|owner| !excluded.contains(owner))
+            .collect::<Vec<_>>();
+        Ok(self
+            .inner
+            .census
+            .borrow()
+            .first_executing_owner(&candidates))
+    }
+
+    pub(crate) fn create_owner_internal(
         &mut self,
         kind: OwnerKind,
         parent: Option<OwnerId>,
@@ -137,7 +226,7 @@ impl Application {
             .create(kind, parent, self.code_epoch())
     }
 
-    pub fn owner_origin(&self, owner: OwnerId) -> Result<CodeOrigin, OwnerError> {
+    pub(crate) fn owner_origin(&self, owner: OwnerId) -> Result<CodeOrigin, OwnerError> {
         self.inner.owners.borrow().origin(owner)
     }
 
@@ -149,7 +238,7 @@ impl Application {
         self.inner.owners.borrow().state(owner)
     }
 
-    pub fn begin_owner_close(&mut self, owner: OwnerId) -> Result<(), OwnerError> {
+    pub(crate) fn begin_owner_close_internal(&mut self, owner: OwnerId) -> Result<(), OwnerError> {
         self.inner.owners.borrow_mut().begin_close_subtree(owner)?;
         Ok(())
     }
@@ -215,7 +304,7 @@ impl Application {
         Ok(())
     }
 
-    pub fn finish_owner_close(&mut self, owner: OwnerId) -> Result<(), OwnerError> {
+    pub(crate) fn finish_owner_close_internal(&mut self, owner: OwnerId) -> Result<(), OwnerError> {
         let owners = self
             .inner
             .owners
@@ -238,7 +327,8 @@ impl Application {
         &self,
         origin: CodeOrigin,
         label: &'static str,
-    ) -> Result<CodeLease, OwnerError> {
+    ) -> Result<CodeLease, UserDispatchError> {
+        self.reject_extension_origin(origin)?;
         self.enter_user_code(origin, CodeCarrierKind::FrameLocal, label)
     }
 
@@ -247,7 +337,8 @@ impl Application {
         origin: CodeOrigin,
         kind: CodeCarrierKind,
         label: &'static str,
-    ) -> Result<CodeLease, OwnerError> {
+    ) -> Result<CodeLease, UserDispatchError> {
+        self.require_user_dispatch_open()?;
         self.inner
             .owners
             .borrow()
@@ -292,13 +383,21 @@ impl Application {
         Ok(next)
     }
 
-    pub fn new_entity<T: 'static>(&mut self, value: T) -> Entity<T> {
-        let owner = self
-            .inner
-            .owners
-            .borrow_mut()
-            .create(OwnerKind::Entity, Some(self.owner()), self.code_epoch())
-            .expect("the application root owner must be open while creating an Entity");
+    pub fn new_entity<T: 'static>(
+        &mut self,
+        value: T,
+    ) -> Result<Entity<T>, Box<RejectedEntity<T>>> {
+        if let Err(error) = self.require_user_dispatch_open() {
+            return Err(Box::new(RejectedEntity::new(error.into(), value)));
+        }
+        let owner = match self.inner.owners.borrow_mut().create(
+            OwnerKind::Entity,
+            Some(self.owner()),
+            self.code_epoch(),
+        ) {
+            Ok(owner) => owner,
+            Err(error) => return Err(Box::new(RejectedEntity::new(error.into(), value))),
+        };
         let origin = CodeOrigin::new(owner, self.code_epoch());
         let carrier = self.inner.register_static_carrier(
             origin,
@@ -310,7 +409,7 @@ impl Application {
             .entities
             .borrow_mut()
             .insert(value, origin, carrier);
-        Entity::new(Rc::downgrade(&self.inner), entity)
+        Ok(Entity::new(Rc::downgrade(&self.inner), entity))
     }
 
     pub fn take_changed_entities(&mut self) -> Vec<EntityId> {
@@ -330,6 +429,19 @@ impl Application {
         route: HandlerRoute,
         handler: impl for<'a> FnMut(&mut HandlerCx<'a>) + 'static,
     ) -> Result<HandlerId, HandlerError> {
+        if self.owner_kind(origin.owner())? == OwnerKind::Extension {
+            return Err(HandlerError::ExtensionCapabilityRequired);
+        }
+        self.register_handler_from(origin, route, handler)
+    }
+
+    pub(crate) fn register_handler_from(
+        &mut self,
+        origin: CodeOrigin,
+        route: HandlerRoute,
+        handler: impl for<'a> FnMut(&mut HandlerCx<'a>) + 'static,
+    ) -> Result<HandlerId, HandlerError> {
+        self.require_user_dispatch_open()?;
         self.inner
             .owners
             .borrow()
@@ -352,6 +464,7 @@ impl Application {
         handler: HandlerId,
         route: HandlerRoute,
     ) -> Result<(), HandlerError> {
+        self.require_user_dispatch_open()?;
         let origin = handler.origin();
         self.inner.validate_handler_origin(handler)?;
 
@@ -391,14 +504,36 @@ impl Application {
             let mut cx = HandlerCx::new(self);
             (entry.value)(&mut cx);
         }));
-        self.inner.restore_handler(handler, entry)?;
-        match result {
-            Ok(()) => Ok(()),
-            Err(panic) => resume_unwind(panic),
+        let restored = catch_unwind(AssertUnwindSafe(|| {
+            self.inner.restore_handler(handler, entry)
+        }));
+        match (result, restored) {
+            (Ok(()), Ok(result)) => result,
+            (Ok(()), Err(panic)) => resume_unwind(panic),
+            (Err(panic), Ok(_)) => resume_unwind(panic),
+            (Err(panic), Err(cleanup_panic)) => {
+                // Preserve the callback panic as the primary failure. Dropping an arbitrary
+                // secondary panic payload could itself panic and abort the process.
+                std::mem::forget(cleanup_panic);
+                resume_unwind(panic)
+            }
         }
     }
 
     pub fn unregister_handler(&mut self, handler: HandlerId) -> Result<(), HandlerError> {
+        self.require_user_dispatch_open()?;
+        self.inner.validate_handler_origin(handler)?;
+        if self.owner_kind(handler.origin().owner())? == OwnerKind::Extension {
+            return Err(HandlerError::ExtensionCapabilityRequired);
+        }
+        self.unregister_handler_from(handler)?;
+        Ok(())
+    }
+
+    pub(crate) fn unregister_handler_from(
+        &mut self,
+        handler: HandlerId,
+    ) -> Result<(), HandlerError> {
         self.inner.validate_handler_origin(handler)?;
         let entry = self
             .inner
@@ -422,7 +557,9 @@ impl Application {
         origin: CodeOrigin,
         window: Option<AppWindowId>,
         command: CommandId,
-    ) -> Result<(), OwnerError> {
+    ) -> Result<(), UserDispatchError> {
+        self.require_user_dispatch_open()?;
+        self.reject_extension_origin(origin)?;
         self.inner
             .owners
             .borrow()
@@ -445,7 +582,13 @@ impl Application {
             .drain_originated(commands, |command| command.origin())
     }
 
-    pub fn emit_effect(&mut self, origin: CodeOrigin, effect: Effect) -> Result<(), OwnerError> {
+    pub fn emit_effect(
+        &mut self,
+        origin: CodeOrigin,
+        effect: Effect,
+    ) -> Result<(), UserDispatchError> {
+        self.require_user_dispatch_open()?;
+        self.reject_extension_origin(origin)?;
         self.inner
             .owners
             .borrow()
@@ -471,6 +614,16 @@ impl Application {
     pub(crate) fn runtime(&self) -> &Rc<RuntimeInner> {
         &self.inner
     }
+
+    fn reject_extension_origin(&self, origin: CodeOrigin) -> Result<(), OwnerError> {
+        if self.owner_kind(origin.owner())? == OwnerKind::Extension {
+            Err(OwnerError::ExtensionCapabilityRequired {
+                owner: origin.owner(),
+            })
+        } else {
+            Ok(())
+        }
+    }
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
@@ -489,6 +642,44 @@ pub(crate) enum EpochAdvanceError {
 }
 
 impl RuntimeInner {
+    pub(crate) fn require_user_dispatch_open(&self) -> Result<(), RuntimeEntryError> {
+        match &*self.runtime_gate.borrow() {
+            RuntimeGate::Open => Ok(()),
+            RuntimeGate::ExtensionClosing => Err(RuntimeEntryError::ExtensionClosing),
+            RuntimeGate::RestartPending(reason) => Err(RuntimeEntryError::RestartPending {
+                reason: reason.clone(),
+            }),
+        }
+    }
+
+    pub(crate) fn begin_extension_close(&self) -> Result<(), RuntimeEntryError> {
+        let mut gate = self.runtime_gate.borrow_mut();
+        match &*gate {
+            RuntimeGate::Open => {
+                *gate = RuntimeGate::ExtensionClosing;
+                Ok(())
+            }
+            RuntimeGate::ExtensionClosing => Err(RuntimeEntryError::ExtensionClosing),
+            RuntimeGate::RestartPending(reason) => Err(RuntimeEntryError::RestartPending {
+                reason: reason.clone(),
+            }),
+        }
+    }
+
+    pub(crate) fn finish_extension_close(&self) {
+        let mut gate = self.runtime_gate.borrow_mut();
+        if matches!(*gate, RuntimeGate::ExtensionClosing) {
+            *gate = RuntimeGate::Open;
+        }
+    }
+
+    pub(crate) fn request_restart(&self, reason: impl Into<RuntimeRestartReason>) {
+        let mut gate = self.runtime_gate.borrow_mut();
+        if !matches!(*gate, RuntimeGate::RestartPending(_)) {
+            *gate = RuntimeGate::RestartPending(reason.into());
+        }
+    }
+
     pub(crate) fn register_static_carrier(
         &self,
         origin: CodeOrigin,
@@ -530,6 +721,7 @@ impl RuntimeInner {
     }
 
     pub(crate) fn retain_entity(&self, entity: EntityId) -> Result<(), EntityError> {
+        self.require_user_dispatch_open()?;
         let owners = self.owners.borrow();
         let epoch = self.epoch.get();
         self.entities
@@ -542,6 +734,7 @@ impl RuntimeInner {
         entity: EntityId,
         label: &'static str,
     ) -> Result<(Box<T>, CodeOrigin, CodeLease), EntityError> {
+        self.require_user_dispatch_open()?;
         let taken = {
             let owners = self.owners.borrow();
             let epoch = self.epoch.get();
@@ -619,6 +812,11 @@ impl RuntimeInner {
         if let Ok(owners) = owners {
             match self.handlers.borrow_mut().remove_owners(&owners) {
                 Ok(entries) => self.collect_handler_panics(entries, &mut first_panic),
+                Err(TakeCodeError::Busy) => {
+                    // The currently executing handler is temporarily taken from the registry.
+                    // Keep the owner Closing and let restore_handler discard that carrier after
+                    // the callback returns; poisoning here would strand the taken slot.
+                }
                 Err(_) => self.owners.borrow_mut().poison(owner),
             }
         }
@@ -704,6 +902,41 @@ impl RuntimeInner {
             metadata: _,
             carrier,
         } = entry;
+        let owner_state = self.owners.borrow().state(origin.owner());
+        match owner_state {
+            Ok(OwnerState::Open) => {}
+            Ok(OwnerState::Closing) => {
+                return self.discard_taken_handler(
+                    handler,
+                    origin,
+                    value,
+                    carrier,
+                    HandlerError::Owner(OwnerError::Closing {
+                        owner: origin.owner(),
+                    }),
+                );
+            }
+            Ok(OwnerState::Poisoned) => {
+                return self.discard_taken_handler(
+                    handler,
+                    origin,
+                    value,
+                    carrier,
+                    HandlerError::Owner(OwnerError::Poisoned {
+                        owner: origin.owner(),
+                    }),
+                );
+            }
+            Err(error) => {
+                return self.discard_taken_handler(
+                    handler,
+                    origin,
+                    value,
+                    carrier,
+                    HandlerError::Owner(error),
+                );
+            }
+        }
         let restored = self.handlers.borrow_mut().restore(handler.slot, value);
         if let Err(error) = restored {
             self.owners.borrow_mut().poison(origin.owner());
@@ -712,6 +945,32 @@ impl RuntimeInner {
             return Err(HandlerError::Stale { handler });
         }
         Ok(())
+    }
+
+    fn discard_taken_handler(
+        &self,
+        handler: HandlerId,
+        origin: CodeOrigin,
+        value: HandlerFn,
+        carrier: crate::census::CarrierId,
+        error: HandlerError,
+    ) -> Result<(), HandlerError> {
+        let restored = self.handlers.borrow_mut().restore(handler.slot, value);
+        if let Err(restore_error) = restored {
+            self.owners.borrow_mut().poison(origin.owner());
+            let panic = self.drop_carrier_value(origin, carrier, restore_error.into_value());
+            resume_first_panic(panic);
+            return Err(HandlerError::Stale { handler });
+        }
+        let removed = self
+            .handlers
+            .borrow_mut()
+            .remove(handler.slot)
+            .expect("a restored handler must be removable");
+        let panic = self.drop_carrier_value(removed.origin, removed.carrier, removed.value);
+        self.reap_pending_owner_closures();
+        resume_first_panic(panic);
+        Err(error)
     }
 
     fn discard_unrestorable_handler(
@@ -934,17 +1193,26 @@ impl RuntimeInner {
         mut items: Vec<T>,
         origin: impl Fn(&T) -> CodeOrigin,
     ) -> OriginDrain<T> {
+        let restart = self.require_user_dispatch_open().err();
         let owners = self.owners.borrow();
         let epoch = self.epoch.get();
         let rejected = items
             .extract_if(.., |item| {
-                owners.validate_user_origin(origin(item), epoch).is_err()
+                restart.is_some() || owners.validate_user_origin(origin(item), epoch).is_err()
             })
             .map(|item| {
                 let item_origin = origin(&item);
-                let reason = owners
-                    .validate_user_origin(item_origin, epoch)
-                    .expect_err("extracted queue entries must remain rejected during one drain");
+                let reason = restart
+                    .clone()
+                    .map(UserDispatchError::from)
+                    .unwrap_or_else(|| {
+                        owners
+                            .validate_user_origin(item_origin, epoch)
+                            .map_err(UserDispatchError::from)
+                            .expect_err(
+                                "extracted queue entries must remain rejected during one drain",
+                            )
+                    });
                 RejectedOrigin::new(item_origin, reason, item)
             })
             .collect();
@@ -1087,6 +1355,7 @@ impl RuntimeInner {
 
         self.commands.get_mut().clear();
         self.effects.get_mut().clear();
+        self.extensions.get_mut().live = Default::default();
 
         let mut resources = match self.resources.get_mut().remove_scopes(&scope_order) {
             Ok(resources) => resources,

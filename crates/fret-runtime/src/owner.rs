@@ -58,7 +58,7 @@ pub struct CodeOrigin {
 }
 
 impl CodeOrigin {
-    pub const fn new(owner: OwnerId, epoch: CodeEpoch) -> Self {
+    pub(crate) const fn new(owner: OwnerId, epoch: CodeEpoch) -> Self {
         Self { owner, epoch }
     }
 
@@ -113,6 +113,8 @@ pub enum OwnerError {
     ActiveCarriers { owner: OwnerId },
     #[error("owner {owner:?} has code that is already executing")]
     BusyCode { owner: OwnerId },
+    #[error("Extension owner {owner:?} requires a contribution-scoped activation capability")]
+    ExtensionCapabilityRequired { owner: OwnerId },
     #[error("owner {owner:?} of kind {kind:?} cannot survive a structural code-epoch rebuild")]
     EpochRebaseUnsupported { owner: OwnerId, kind: OwnerKind },
 }

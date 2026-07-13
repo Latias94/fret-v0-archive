@@ -29,10 +29,12 @@
     }
   ],
   "repro": {
-    "summary": "Re-run the completed scoped Resource ownership, observation, teardown, and migration contract before building transactional Extensions.",
+    "summary": "Re-run the completed synchronous Extension transaction and scoped Resource contract before building owner-bound Task and Subscription quiescence.",
     "commands": [
       "cargo nextest run -p fret-runtime --no-fail-fast",
       "cargo nextest run --release -p fret-runtime --no-fail-fast",
+      "cargo test -p fret-runtime --doc",
+      "cargo clippy -p fret-runtime --all-targets -- -D warnings",
       "python3 tools/check_layering.py",
       "python3 tools/check_surface_policy.py --compare-ref 357e06e29eed6ad78967e2c0973145e0e807ab7f"
     ]
@@ -55,7 +57,7 @@
       "command": "python3 tools/check_layering.py"
     },
     {
-      "name": "u4-resource-release",
+      "name": "u5-extension-release",
       "command": "cargo nextest run --release -p fret-runtime --no-fail-fast"
     },
     {
@@ -82,6 +84,17 @@
     "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u2-live-code-campaign-2026-07-13.tar.gz",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u2-live-code-preflight-recheck-2026-07-12.json",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u2-live-code-parent-deadline-smoke-2026-07-12.json",
+    "crates/fret-runtime/src/extension/manifest.rs",
+    "crates/fret-runtime/src/extension/registrar.rs",
+    "crates/fret-runtime/src/extension/point.rs",
+    "crates/fret-runtime/src/extension/transaction.rs",
+    "crates/fret-runtime/src/extension/ledger.rs",
+    "crates/fret-runtime/src/extension/activation.rs",
+    "crates/fret-runtime/src/restart.rs",
+    "crates/fret-runtime/tests/extension_transactions.rs",
+    "crates/fret-runtime/tests/extension_replacement.rs",
+    "crates/fret-runtime/tests/extension_dependency_teardown.rs",
+    "crates/fret-runtime/tests/runtime_restart_gate.rs",
     "crates/fret-runtime/tests/application_lifecycle.rs",
     "crates/fret-runtime/tests/code_epoch_ownership.rs",
     "crates/fret-runtime/tests/entity_lifecycle.rs",

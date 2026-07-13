@@ -11,8 +11,8 @@ use fret_runtime::owner::OwnerState;
 #[test]
 fn entities_have_independent_identity_observation_and_targeted_updates() {
     let mut app = Application::new();
-    let first = app.new_entity(10_u32);
-    let second = app.new_entity(10_u32);
+    let first = app.new_entity(10_u32).unwrap();
+    let second = app.new_entity(10_u32).unwrap();
 
     assert_ne!(first.id(), second.id());
     let first_observation = first.observe(&app).unwrap();
@@ -36,10 +36,10 @@ fn entities_have_independent_identity_observation_and_targeted_updates() {
 fn entity_equality_uses_runtime_scoped_generational_identity() {
     let mut first_app = Application::new();
     let mut second_app = Application::new();
-    let first = first_app.new_entity(1_u32);
-    let clone = first.clone();
-    let independent = first_app.new_entity(1_u32);
-    let foreign = second_app.new_entity(1_u32);
+    let first = first_app.new_entity(1_u32).unwrap();
+    let clone = first.try_clone(&first_app).unwrap();
+    let independent = first_app.new_entity(1_u32).unwrap();
+    let foreign = second_app.new_entity(1_u32).unwrap();
 
     assert_eq!(first, clone);
     assert_ne!(first, independent);
@@ -58,37 +58,37 @@ fn strong_weak_and_last_strong_release_are_deterministic() {
 
     let drops = Rc::new(Cell::new(0));
     let mut app = Application::new();
-    let entity = app.new_entity(DropProbe(drops.clone()));
-    let clone = entity.clone();
+    let entity = app.new_entity(DropProbe(drops.clone())).unwrap();
+    let clone = entity.try_clone(&app).unwrap();
     let weak = entity.downgrade();
 
     drop(entity);
-    assert!(weak.upgrade().is_some());
+    assert!(weak.upgrade(&app).unwrap().is_some());
     assert_eq!(drops.get(), 0);
 
     drop(clone);
-    assert!(weak.upgrade().is_none());
+    assert!(weak.upgrade(&app).unwrap().is_none());
     assert_eq!(drops.get(), 1);
 }
 
 #[test]
 fn stale_entity_generation_never_resolves_a_reused_slot() {
     let mut app = Application::new();
-    let first = app.new_entity(1_u32);
+    let first = app.new_entity(1_u32).unwrap();
     let first_id = first.id();
     let stale = first.downgrade();
     drop(first);
 
-    let replacement = app.new_entity(2_u32);
+    let replacement = app.new_entity(2_u32).unwrap();
     assert_ne!(replacement.id(), first_id);
-    assert!(stale.upgrade().is_none());
+    assert!(stale.upgrade(&app).unwrap().is_none());
     assert_eq!(replacement.read(&app, |value| *value).unwrap(), 2);
 }
 
 #[test]
 fn same_entity_reentry_fails_instead_of_exposing_the_store() {
     let mut app = Application::new();
-    let entity = app.new_entity(0_u32);
+    let entity = app.new_entity(0_u32).unwrap();
 
     entity
         .update(&mut app, |value, cx| {
@@ -109,7 +109,7 @@ fn same_entity_reentry_fails_instead_of_exposing_the_store() {
 #[test]
 fn update_unwind_restores_runtime_invariants() {
     let mut app = Application::new();
-    let entity = app.new_entity(1_u32);
+    let entity = app.new_entity(1_u32).unwrap();
     let revision = entity.revision(&app).unwrap();
 
     let panic = catch_unwind(AssertUnwindSafe(|| {
@@ -130,7 +130,7 @@ fn update_unwind_restores_runtime_invariants() {
 fn an_entity_cannot_be_used_with_another_application() {
     let mut first_app = Application::new();
     let mut second_app = Application::new();
-    let entity = first_app.new_entity(1_u32);
+    let entity = first_app.new_entity(1_u32).unwrap();
 
     assert_eq!(
         entity
@@ -147,18 +147,18 @@ fn entity_value_drop_can_release_another_entity_without_store_reentry() {
     }
 
     let mut app = Application::new();
-    let inner = app.new_entity(1_u32);
+    let inner = app.new_entity(1_u32).unwrap();
     let weak = inner.downgrade();
-    let outer = app.new_entity(OwnsEntity { _inner: inner });
+    let outer = app.new_entity(OwnsEntity { _inner: inner }).unwrap();
 
     drop(outer);
-    assert!(weak.upgrade().is_none());
+    assert!(weak.upgrade(&app).unwrap().is_none());
 }
 
 #[test]
 fn entity_reads_and_updates_hold_active_execution_leases_through_unwind_cleanup() {
     let mut app = Application::new();
-    let entity = app.new_entity(1_u32);
+    let entity = app.new_entity(1_u32).unwrap();
     let origin = app.entity_origin(entity.id()).unwrap();
 
     let read_panic = catch_unwind(AssertUnwindSafe(|| {
@@ -202,10 +202,12 @@ fn last_strong_release_drops_entity_owned_handlers_before_typed_state() {
 
     let order = Rc::new(RefCell::new(Vec::new()));
     let mut app = Application::new();
-    let entity = app.new_entity(DropOrder {
-        label: "entity",
-        order: order.clone(),
-    });
+    let entity = app
+        .new_entity(DropOrder {
+            label: "entity",
+            order: order.clone(),
+        })
+        .unwrap();
     let origin = app.entity_origin(entity.id()).unwrap();
     let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Entity(entity.id()));
     let capture = DropOrder {
@@ -226,7 +228,7 @@ fn last_strong_release_drops_entity_owned_handlers_before_typed_state() {
 #[test]
 fn handler_target_fails_closed_after_entity_release_without_losing_the_handler() {
     let mut app = Application::new();
-    let entity = app.new_entity(1_u32);
+    let entity = app.new_entity(1_u32).unwrap();
     let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Entity(entity.id()));
     let handler = app.register_handler(app.origin(), route, |_| {}).unwrap();
 
@@ -250,7 +252,7 @@ fn typed_state_drop_panic_poisons_its_owner_without_stranding_active_execution()
     }
 
     let mut app = Application::new();
-    let entity = app.new_entity(PanicOnDrop);
+    let entity = app.new_entity(PanicOnDrop).unwrap();
     let origin = app.entity_origin(entity.id()).unwrap();
 
     let panic = catch_unwind(AssertUnwindSafe(|| drop(entity)));

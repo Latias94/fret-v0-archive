@@ -5,6 +5,7 @@ use std::rc::Rc;
 use crate::application::{Application, RuntimeInner};
 use crate::census::{CodeCarrierKind, CodeLease};
 use crate::entity::EntityId;
+use crate::extension::ExtensionScopeTarget;
 use crate::owner::{CodeOrigin, OwnerError, OwnerId, OwnerKind, OwnerState};
 
 use super::{
@@ -21,11 +22,22 @@ impl Application {
         self.runtime().resource_scopes.borrow().app_scope()
     }
 
+    pub(crate) fn resolve_extension_scope_target(
+        &self,
+        target: ExtensionScopeTarget,
+    ) -> Result<ScopeId, ScopeError> {
+        self.runtime()
+            .resource_scopes
+            .borrow()
+            .resolve_key(target.kind(), target.key())
+    }
+
     pub fn create_workspace_scope(
         &mut self,
         key: ScopeKey,
         name: impl AsRef<str>,
     ) -> Result<ScopeId, ScopeError> {
+        self.require_user_dispatch_open()?;
         let owner = self.create_resource_scope_owner()?;
         let result = self
             .runtime()
@@ -44,6 +56,7 @@ impl Application {
         name: impl AsRef<str>,
         workspace: Option<ScopeId>,
     ) -> Result<ScopeId, ScopeError> {
+        self.require_user_dispatch_open()?;
         let owner = self.create_resource_scope_owner()?;
         let result = self
             .runtime()
@@ -60,8 +73,25 @@ impl Application {
         self.runtime().resource_scopes.borrow().kind(scope)
     }
 
+    pub(crate) fn ensure_scope_open(&self, scope: ScopeId) -> Result<(), ScopeError> {
+        self.runtime().resource_scopes.borrow().ensure_open(scope)
+    }
+
     pub fn scope_key(&self, scope: ScopeId) -> Result<ScopeKey, ScopeError> {
         self.runtime().resource_scopes.borrow().key(scope)
+    }
+
+    pub fn extension_scope_target(
+        &self,
+        scope: ScopeId,
+    ) -> Result<ExtensionScopeTarget, ScopeError> {
+        let kind = self.scope_kind(scope)?;
+        let key = self.scope_key(scope)?;
+        Ok(match kind {
+            ScopeKind::App => ExtensionScopeTarget::App,
+            ScopeKind::Workspace => ExtensionScopeTarget::Workspace(key),
+            ScopeKind::Window => ExtensionScopeTarget::Window(key),
+        })
     }
 
     pub fn scope_name(&self, scope: ScopeId) -> Result<String, ScopeError> {
@@ -91,6 +121,7 @@ impl Application {
         window: ScopeId,
         workspace: Option<ScopeId>,
     ) -> Result<(), ScopeError> {
+        self.require_user_dispatch_open()?;
         let changed = self
             .runtime()
             .resource_scopes
@@ -104,11 +135,17 @@ impl Application {
     }
 
     pub fn close_window_scope(&mut self, window: ScopeId) -> Result<(), ResourceError> {
+        self.require_user_dispatch_open()?;
         let plan = self
             .runtime()
             .resource_scopes
+            .borrow()
+            .plan_close_window(window)?;
+        self.preflight_extension_scope_close(&plan)?;
+        self.runtime()
+            .resource_scopes
             .borrow_mut()
-            .begin_close_window(window)?;
+            .begin_close(&plan)?;
         self.runtime()
             .invalidate_resource_dependencies_for_scopes(plan.resolution_changed().iter().copied());
         self.finish_resource_scope_close(plan)
@@ -119,11 +156,17 @@ impl Application {
         workspace: ScopeId,
         policy: WorkspaceClosePolicy,
     ) -> Result<(), ResourceError> {
+        self.require_user_dispatch_open()?;
         let plan = self
             .runtime()
             .resource_scopes
+            .borrow()
+            .plan_close_workspace(workspace, policy)?;
+        self.preflight_extension_scope_close(&plan)?;
+        self.runtime()
+            .resource_scopes
             .borrow_mut()
-            .begin_close_workspace(workspace, policy)?;
+            .begin_close(&plan)?;
         self.runtime()
             .invalidate_resource_dependencies_for_scopes(plan.resolution_changed().iter().copied());
         self.finish_resource_scope_close(plan)
@@ -135,10 +178,19 @@ impl Application {
         resource: Resource<T>,
         value: T,
     ) -> Result<ResourceSlot<T>, Box<RejectedResource<T>>> {
+        if let Err(reason) = self.require_user_dispatch_open() {
+            return Err(Box::new(RejectedResource::new(
+                self.origin(),
+                scope,
+                resource.id(),
+                reason.into(),
+                value,
+            )));
+        }
         self.provide_resource_from(self.origin(), scope, resource, value)
     }
 
-    pub fn provide_resource_from<T: 'static>(
+    pub(crate) fn provide_resource_from<T: 'static>(
         &mut self,
         origin: CodeOrigin,
         scope: ScopeId,
@@ -193,6 +245,7 @@ impl Application {
         scope: ScopeId,
         resource: Resource<T>,
     ) -> Result<(), ResourceError> {
+        self.require_user_dispatch_open()?;
         self.runtime()
             .resource_scopes
             .borrow()
@@ -202,6 +255,12 @@ impl Application {
             .resources
             .borrow()
             .exact_slot(scope, resource)?;
+        let provider_origin = self.runtime().resources.borrow().origin(slot)?;
+        if self.owner_kind(provider_origin.owner())? == OwnerKind::Extension {
+            return Err(ResourceError::ExtensionOwned {
+                resource: resource.id(),
+            });
+        }
         self.validate_resource_slot_origin(slot)?;
         let removed = self
             .runtime()
@@ -221,6 +280,7 @@ impl Application {
         resource: Resource<T>,
         read: impl FnOnce(&T) -> R,
     ) -> Result<R, ResourceError> {
+        self.require_user_dispatch_open()?;
         let slot = self
             .resolve_resource_slot(scope, resource)?
             .ok_or(ResourceError::Missing {
@@ -236,6 +296,7 @@ impl Application {
         resource: Resource<T>,
         read: impl FnOnce(&T) -> R,
     ) -> Result<Option<R>, ResourceError> {
+        self.require_user_dispatch_open()?;
         let Some(slot) = self.resolve_resource_slot(scope, resource)? else {
             return Ok(None);
         };
@@ -248,6 +309,7 @@ impl Application {
         resource: Resource<T>,
         update: impl FnOnce(&mut T, &mut crate::resource::ResourceUpdateCx<'_>) -> R,
     ) -> Result<R, ResourceError> {
+        self.require_user_dispatch_open()?;
         let slot = self
             .resolve_resource_slot(scope, resource)?
             .ok_or(ResourceError::Missing {
@@ -293,6 +355,7 @@ impl Application {
         scope: ScopeId,
         resource: Resource<T>,
     ) -> Result<ResourceObservation<T>, ResourceError> {
+        self.require_user_dispatch_open()?;
         let state = self.resource_observation_state(scope, resource)?;
         if state.slot().is_none() {
             return Err(ResourceError::Missing {
@@ -313,6 +376,7 @@ impl Application {
         scope: ScopeId,
         resource: Resource<T>,
     ) -> Result<ResourceObservation<T>, ResourceError> {
+        self.require_user_dispatch_open()?;
         let state = self.resource_observation_state(scope, resource)?;
         Ok(ResourceObservation::new(
             Rc::downgrade(self.runtime()),
@@ -339,6 +403,8 @@ impl Application {
         entity: EntityId,
         dependencies: impl IntoIterator<Item = ResourceDependency>,
     ) -> Result<(), ResourceDependencyError> {
+        self.require_user_dispatch_open()
+            .map_err(ResourceError::from)?;
         self.runtime().entity_origin(entity)?;
         let mut seen = HashSet::new();
         let dependencies: Vec<_> = dependencies
@@ -368,6 +434,8 @@ impl Application {
         slot: &ResourceSlot<T>,
         encode: impl FnOnce(&T) -> Result<Vec<u8>, ResourceCodecError>,
     ) -> Result<ResourceSnapshot, ResourceSnapshotError> {
+        self.require_user_dispatch_open()
+            .map_err(ResourceError::from)?;
         slot.runtime_for(self)?;
         self.runtime()
             .resource_scopes
@@ -457,10 +525,12 @@ impl Application {
         migrations: &ResourceMigrationRegistry,
         decode: impl FnOnce(&ResourceSchemaSnapshot, &[u8]) -> Result<T, ResourceCodecError>,
     ) -> Result<ResourceSlot<T>, ResourceRestoreError> {
+        self.require_user_dispatch_open()
+            .map_err(ResourceError::from)?;
         self.restore_resource_from(self.origin(), scope, resource, snapshot, migrations, decode)
     }
 
-    pub fn restore_resource_from<T: 'static>(
+    pub(crate) fn restore_resource_from<T: 'static>(
         &mut self,
         origin: CodeOrigin,
         scope: ScopeId,
@@ -549,18 +619,19 @@ impl Application {
     }
 
     fn create_resource_scope_owner(&mut self) -> Result<OwnerId, ScopeError> {
-        self.create_owner(OwnerKind::ResourceScope, Some(self.owner()))
+        self.create_owner_internal(OwnerKind::ResourceScope, Some(self.owner()))
             .map_err(Into::into)
     }
 
     fn discard_resource_scope_owner(&mut self, owner: OwnerId) {
-        self.begin_owner_close(owner)
+        self.begin_owner_close_internal(owner)
             .expect("a newly allocated Resource scope owner must be closable");
-        self.finish_owner_close(owner)
+        self.finish_owner_close_internal(owner)
             .expect("an empty Resource scope owner must close immediately");
     }
 
     fn finish_resource_scope_close(&mut self, plan: ScopeClosePlan) -> Result<(), ResourceError> {
+        self.preflight_extension_scope_close(&plan)?;
         let scopes = plan.close_order().to_vec();
         let owners = {
             let arena = self.runtime().resource_scopes.borrow();
@@ -571,7 +642,7 @@ impl Application {
         };
         for owner in &owners {
             match self.owner_state(*owner)? {
-                OwnerState::Open => self.begin_owner_close(*owner)?,
+                OwnerState::Open => self.begin_owner_close_internal(*owner)?,
                 OwnerState::Closing => {}
                 OwnerState::Poisoned => {
                     return Err(OwnerError::Poisoned { owner: *owner }.into());
@@ -594,12 +665,27 @@ impl Application {
         self.runtime()
             .teardown_resource_scopes(failure_owner, &teardown_owners, &scopes)?;
         for owner in owners {
-            self.finish_owner_close(owner)?;
+            self.finish_owner_close_internal(owner)?;
         }
         self.runtime()
             .resource_scopes
             .borrow_mut()
             .finish_close(&plan)?;
+        Ok(())
+    }
+
+    fn preflight_extension_scope_close(&self, plan: &ScopeClosePlan) -> Result<(), ResourceError> {
+        let extension_scope = plan.close_order().iter().copied().find(|scope| {
+            self.extension_scope_target(*scope).is_ok_and(|target| {
+                self.runtime()
+                    .extensions
+                    .borrow()
+                    .has_scope_contribution(target)
+            })
+        });
+        if let Some(scope) = extension_scope {
+            return Err(ResourceError::ExtensionContributions { scope });
+        }
         Ok(())
     }
 
@@ -872,7 +958,7 @@ mod tests {
     );
 
     fn register_drop_handler(app: &mut Application, origin: CodeOrigin, probe: OrderProbe) {
-        app.register_handler(
+        app.register_handler_from(
             origin,
             HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application),
             move |_| {
@@ -919,8 +1005,8 @@ mod tests {
             .unwrap();
         let app_slot = app.provide_resource(app_scope, INDEXED_STATE, 1).unwrap();
         app.provide_resource(window, INDEXED_STATE, 2).unwrap();
-        let app_consumer = app.new_entity(());
-        let window_consumer = app.new_entity(());
+        let app_consumer = app.new_entity(()).unwrap();
+        let window_consumer = app.new_entity(()).unwrap();
         let app_dependency = app
             .observe_resource(app_scope, INDEXED_STATE)
             .unwrap()
@@ -963,10 +1049,10 @@ mod tests {
         let decoded_drops = Rc::new(Cell::new(0));
         let mut app = Application::new();
         let scope = app.app_scope();
-        let entity = app.new_entity(());
+        let entity = app.new_entity(()).unwrap();
         let entity_origin = app.runtime().entity_origin(entity.id()).unwrap();
         let provider = app
-            .create_owner(OwnerKind::Extension, Some(entity_origin.owner()))
+            .create_owner_internal(OwnerKind::Extension, Some(entity_origin.owner()))
             .unwrap();
         let origin = app.owner_origin(provider).unwrap();
         let result = app.restore_resource_from(
@@ -1010,10 +1096,10 @@ mod tests {
         let log = Rc::new(RefCell::new(Vec::new()));
         let mut app = Application::new();
         let parent = app
-            .create_owner(OwnerKind::Extension, Some(app.owner()))
+            .create_owner_internal(OwnerKind::Extension, Some(app.owner()))
             .unwrap();
         let child = app
-            .create_owner(OwnerKind::Extension, Some(parent))
+            .create_owner_internal(OwnerKind::Extension, Some(parent))
             .unwrap();
         let parent_origin = app.owner_origin(parent).unwrap();
         let child_origin = app.owner_origin(child).unwrap();
@@ -1039,8 +1125,8 @@ mod tests {
         )
         .unwrap();
 
-        app.begin_owner_close(parent).unwrap();
-        app.finish_owner_close(parent).unwrap();
+        app.begin_owner_close_internal(parent).unwrap();
+        app.finish_owner_close_internal(parent).unwrap();
 
         assert_eq!(&*log.borrow(), &["child-resource", "parent-handler"]);
     }
@@ -1051,7 +1137,7 @@ mod tests {
         let payload_drops = Arc::new(AtomicU32::new(0));
         let mut app = Application::new();
         let owner = app
-            .create_owner(OwnerKind::Extension, Some(app.owner()))
+            .create_owner_internal(OwnerKind::Extension, Some(app.owner()))
             .unwrap();
         let origin = app.owner_origin(owner).unwrap();
         register_drop_handler(
@@ -1067,7 +1153,7 @@ mod tests {
             log: log.clone(),
             payload_drops: payload_drops.clone(),
         };
-        app.register_handler(
+        app.register_handler_from(
             origin,
             HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application),
             move |_| {
@@ -1085,8 +1171,8 @@ mod tests {
             },
         );
 
-        app.begin_owner_close(owner).unwrap();
-        let panic = catch_unwind(AssertUnwindSafe(|| app.finish_owner_close(owner)));
+        app.begin_owner_close_internal(owner).unwrap();
+        let panic = catch_unwind(AssertUnwindSafe(|| app.finish_owner_close_internal(owner)));
 
         assert!(panic.is_err());
         assert_eq!(&*log.borrow(), &["first", "second", "third"]);
@@ -1301,7 +1387,7 @@ mod tests {
                 },
             )
             .unwrap();
-        let entity = app.new_entity(());
+        let entity = app.new_entity(()).unwrap();
         let dependency = app
             .observe_resource(workspace, OLD_EPOCH_STATE)
             .unwrap()

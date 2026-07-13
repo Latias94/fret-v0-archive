@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use fret_core::AppWindowId;
 
 use crate::application::Application;
-use crate::census::CodeLease;
+use crate::census::{CodeCarrierKind, CodeLease};
 use crate::origin_queue::RejectedOrigin;
 use crate::owner::CodeOrigin;
 use crate::{CommandId, DefaultKeybinding, WhenExpr};
@@ -47,9 +47,16 @@ impl OriginatedCommand {
         app: &mut Application,
         dispatch: impl FnOnce(&mut Application, CodeOrigin, Option<AppWindowId>, CommandId) -> R,
     ) -> Result<R, Box<RejectedOrigin<Self>>> {
-        if let Err(reason) = app.validate_origin(self.origin) {
-            return Err(Box::new(RejectedOrigin::new(self.origin, reason, self)));
-        }
+        let active = match app.enter_user_code(
+            self.origin,
+            CodeCarrierKind::ActiveExecution,
+            "command dispatch",
+        ) {
+            Ok(active) => active,
+            Err(reason) => {
+                return Err(Box::new(RejectedOrigin::new(self.origin, reason, self)));
+            }
+        };
         let Self {
             origin,
             window,
@@ -57,6 +64,7 @@ impl OriginatedCommand {
             _queue_lease,
         } = self;
         let result = dispatch(app, origin, window, command);
+        drop(active);
         drop(_queue_lease);
         Ok(result)
     }
@@ -102,7 +110,7 @@ pub struct CommandRegistry {
     revision: u64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 /// Metadata describing a command (title, keybindings, visibility, routing scope).
 pub struct CommandMeta {
     pub title: Arc<str>,
@@ -117,7 +125,7 @@ pub struct CommandMeta {
     pub repeatable: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 /// Routing scope for a command.
 pub enum CommandScope {
     /// Routed through the focused UI node (with bubbling), per ADR 0020.

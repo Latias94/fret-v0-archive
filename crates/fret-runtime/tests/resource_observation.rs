@@ -4,7 +4,6 @@ use std::rc::Rc;
 
 use fret_runtime::application::Application;
 use fret_runtime::census::CodeCarrierKind;
-use fret_runtime::owner::{CodeOrigin, OwnerError, OwnerKind, OwnerState};
 use fret_runtime::resource::{
     RejectedResource, Resource, ResourceError, ResourceId, ResourceRetention, ResourceSchema,
     ResourceScopes, ResourceSlot,
@@ -69,110 +68,11 @@ const DROP_COUNTER_RENAMED: Resource<DropCounter> = Resource::new(
 const DROP_COUNTER_AS_OTHER: Resource<OtherDropCounter> =
     Resource::transient(DROP_COUNTER.id(), "tests.drop-counter", ResourceScopes::ALL);
 
-struct DropProbe {
-    drops: Rc<Cell<u32>>,
-    panic_on_drop: bool,
-}
-
-struct RejectedDropProbe {
-    drops: Rc<Cell<u32>>,
-    panic_on_drop: Rc<Cell<bool>>,
-}
-
-impl Drop for RejectedDropProbe {
-    fn drop(&mut self) {
-        self.drops.set(self.drops.get() + 1);
-        if self.panic_on_drop.get() {
-            panic!("rejected Resource value drop panic");
-        }
-    }
-}
-
-impl Drop for DropProbe {
-    fn drop(&mut self) {
-        self.drops.set(self.drops.get() + 1);
-        if self.panic_on_drop {
-            panic!("resource drop panic");
-        }
-    }
-}
-
-const DROP_FIRST: Resource<DropProbe> = Resource::transient(
-    ResourceId::from_u128(0x4003),
-    "tests.drop-first",
-    ResourceScopes::APP,
-);
-
-const DROP_SECOND: Resource<DropProbe> = Resource::transient(
-    ResourceId::from_u128(0x4004),
-    "tests.drop-second",
-    ResourceScopes::APP,
-);
-
-const DROP_WINDOW: Resource<DropProbe> = Resource::transient(
-    ResourceId::from_u128(0x4007),
-    "tests.drop-window",
-    ResourceScopes::WINDOW,
-);
-
-const REJECTED_DROP: Resource<RejectedDropProbe> = Resource::transient(
-    ResourceId::from_u128(0x4008),
-    "tests.rejected-drop",
-    ResourceScopes::APP,
-);
-
 fn rejection_reason<T>(result: Result<ResourceSlot<T>, Box<RejectedResource<T>>>) -> ResourceError {
     let rejected = result.expect_err("Resource provision should be rejected");
     let (reason, value) = (*rejected).into_parts();
     drop(value);
     reason
-}
-
-fn assert_rejected_value_stays_caller_owned(
-    app: &mut Application,
-    origin: CodeOrigin,
-    expected: ResourceError,
-) {
-    let drops = Rc::new(Cell::new(0));
-    let panic_on_drop = Rc::new(Cell::new(true));
-    let scope = app.app_scope();
-    let typed_state_before = app.census().count(origin, CodeCarrierKind::TypedState);
-    let active_before = app.census().count(origin, CodeCarrierKind::ActiveExecution);
-
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        app.provide_resource_from(
-            origin,
-            scope,
-            REJECTED_DROP,
-            RejectedDropProbe {
-                drops: drops.clone(),
-                panic_on_drop: panic_on_drop.clone(),
-            },
-        )
-    }));
-    let result = result.expect("the runtime must not drop a rejected Resource value");
-    let rejected = result.expect_err("the invalid origin must be rejected");
-
-    assert_eq!(rejected.origin(), origin);
-    assert_eq!(rejected.scope(), scope);
-    assert_eq!(rejected.resource(), REJECTED_DROP.id());
-    assert_eq!(rejected.reason(), &expected);
-    assert_eq!(drops.get(), 0);
-    assert_eq!(
-        app.census().count(origin, CodeCarrierKind::TypedState),
-        typed_state_before
-    );
-    assert_eq!(
-        app.census().count(origin, CodeCarrierKind::ActiveExecution),
-        active_before
-    );
-    assert!(app.take_resource_changes().is_empty());
-
-    let (reason, value) = (*rejected).into_parts();
-    assert_eq!(reason, expected);
-    panic_on_drop.set(false);
-    drop(value);
-    assert_eq!(drops.get(), 1);
 }
 
 #[test]
@@ -319,7 +219,7 @@ fn rejected_provider_values_drop_once_without_invalidating_consumers() {
     let revision = slot.revision(&app).unwrap();
     let origin = app.origin();
     let typed_state_count = app.census().count(origin, CodeCarrierKind::TypedState);
-    let entity = app.new_entity(());
+    let entity = app.new_entity(()).unwrap();
     let dependency = app
         .observe_resource(window, DROP_COUNTER)
         .unwrap()
@@ -373,69 +273,6 @@ fn rejected_provider_values_drop_once_without_invalidating_consumers() {
         app.census().count(origin, CodeCarrierKind::TypedState),
         typed_state_count
     );
-}
-
-#[test]
-fn invalid_provider_origins_return_rejected_values_without_runtime_drop() {
-    let mut app = Application::new();
-
-    let closing_owner = app
-        .create_owner(OwnerKind::Extension, Some(app.owner()))
-        .unwrap();
-    let closing_origin = app.owner_origin(closing_owner).unwrap();
-    app.begin_owner_close(closing_owner).unwrap();
-    assert_rejected_value_stays_caller_owned(
-        &mut app,
-        closing_origin,
-        ResourceError::Owner(OwnerError::Closing {
-            owner: closing_owner,
-        }),
-    );
-
-    let stale_owner = app
-        .create_owner(OwnerKind::Extension, Some(app.owner()))
-        .unwrap();
-    let stale_origin = app.owner_origin(stale_owner).unwrap();
-    app.begin_owner_close(stale_owner).unwrap();
-    app.finish_owner_close(stale_owner).unwrap();
-    assert_rejected_value_stays_caller_owned(
-        &mut app,
-        stale_origin,
-        ResourceError::Owner(OwnerError::Stale { owner: stale_owner }),
-    );
-
-    let poisoned_owner = app
-        .create_owner(OwnerKind::Extension, Some(app.owner()))
-        .unwrap();
-    let poisoned_origin = app.owner_origin(poisoned_owner).unwrap();
-    let scope = app.app_scope();
-    app.provide_resource_from(poisoned_origin, scope, COUNTER, Counter(1))
-        .unwrap();
-    app.take_resource_changes();
-    let panic = catch_unwind(AssertUnwindSafe(|| {
-        app.update_resource(scope, COUNTER, |_, _| panic!("poison provider"))
-            .unwrap();
-    }));
-    assert!(panic.is_err());
-    assert_rejected_value_stays_caller_owned(
-        &mut app,
-        poisoned_origin,
-        ResourceError::Owner(OwnerError::Poisoned {
-            owner: poisoned_owner,
-        }),
-    );
-
-    for kind in [OwnerKind::Entity, OwnerKind::ResourceScope] {
-        let owner = app.create_owner(kind, Some(app.owner())).unwrap();
-        let origin = app.owner_origin(owner).unwrap();
-        assert_rejected_value_stays_caller_owned(
-            &mut app,
-            origin,
-            ResourceError::InvalidProviderOwner { owner, kind },
-        );
-        app.begin_owner_close(owner).unwrap();
-        app.finish_owner_close(owner).unwrap();
-    }
 }
 
 #[test]
@@ -542,9 +379,9 @@ fn resource_dependencies_deliver_precise_entity_invalidations() {
     app.provide_resource(app_scope, OTHER_COUNTER, Counter(10))
         .unwrap();
 
-    let moving = app.new_entity(());
-    let app_fallback = app.new_entity(());
-    let stable = app.new_entity(());
+    let moving = app.new_entity(()).unwrap();
+    let app_fallback = app.new_entity(()).unwrap();
+    let stable = app.new_entity(()).unwrap();
     app.commit_resource_dependencies(
         moving.id(),
         [app.observe_resource(moving_window, COUNTER)
@@ -609,7 +446,7 @@ fn stale_dependency_commit_is_atomic_in_every_input_position() {
         app.provide_resource(scope, ABSENT_COUNTER, Counter(3))
             .unwrap();
         app.take_resource_changes();
-        let entity = app.new_entity(());
+        let entity = app.new_entity(()).unwrap();
         let committed = app.observe_resource(scope, COUNTER).unwrap().dependency();
         app.commit_resource_dependencies(entity.id(), [committed])
             .unwrap();
@@ -666,7 +503,7 @@ fn successful_dependency_replacement_and_empty_commit_remove_old_indexes() {
     app.provide_resource(scope, COUNTER, Counter(1)).unwrap();
     app.provide_resource(scope, OTHER_COUNTER, Counter(2))
         .unwrap();
-    let entity = app.new_entity(());
+    let entity = app.new_entity(()).unwrap();
     let counter = app.observe_resource(scope, COUNTER).unwrap().dependency();
     let other = app
         .observe_resource(scope, OTHER_COUNTER)
@@ -694,8 +531,8 @@ fn successful_dependency_replacement_and_empty_commit_remove_old_indexes() {
 fn required_and_optional_absence_share_the_same_invalidation_dependency() {
     let mut app = Application::new();
     let scope = app.app_scope();
-    let required_consumer = app.new_entity(());
-    let optional_consumer = app.new_entity(());
+    let required_consumer = app.new_entity(()).unwrap();
+    let optional_consumer = app.new_entity(()).unwrap();
     let absence = app
         .observe_optional_resource(scope, ABSENT_COUNTER)
         .unwrap()
@@ -837,276 +674,4 @@ fn read_panic_restores_the_slot_without_poisoning_or_notifying() {
         7
     );
     assert!(app.take_resource_changes().is_empty());
-}
-
-#[test]
-fn owner_close_continues_resource_teardown_after_the_first_drop_panic() {
-    let drops = Rc::new(Cell::new(0));
-    let mut app = Application::new();
-    let provider = app
-        .create_owner(OwnerKind::Extension, Some(app.owner()))
-        .unwrap();
-    let origin = app.owner_origin(provider).unwrap();
-    let scope = app.app_scope();
-    let first = app
-        .provide_resource_from(
-            origin,
-            scope,
-            DROP_FIRST,
-            DropProbe {
-                drops: drops.clone(),
-                panic_on_drop: true,
-            },
-        )
-        .unwrap();
-    let second = app
-        .provide_resource_from(
-            origin,
-            scope,
-            DROP_SECOND,
-            DropProbe {
-                drops: drops.clone(),
-                panic_on_drop: false,
-            },
-        )
-        .unwrap();
-
-    app.begin_owner_close(provider).unwrap();
-    let panic = catch_unwind(AssertUnwindSafe(|| app.finish_owner_close(provider)));
-
-    assert!(panic.is_err());
-    assert_eq!(drops.get(), 2);
-    assert!(!first.is_live(&app));
-    assert!(!second.is_live(&app));
-    assert_eq!(app.owner_state(provider).unwrap(), OwnerState::Poisoned);
-    assert_eq!(
-        app.census().count(origin, CodeCarrierKind::TypedState),
-        1,
-        "the panicking destructor must leave an explicit census blocker"
-    );
-}
-
-#[test]
-fn active_frame_blocks_owner_resource_drop_until_quiescence() {
-    let drops = Rc::new(Cell::new(0));
-    let mut app = Application::new();
-    let provider = app
-        .create_owner(OwnerKind::Extension, Some(app.owner()))
-        .unwrap();
-    let origin = app.owner_origin(provider).unwrap();
-    let scope = app.app_scope();
-    let slot = app
-        .provide_resource_from(
-            origin,
-            scope,
-            DROP_FIRST,
-            DropProbe {
-                drops: drops.clone(),
-                panic_on_drop: false,
-            },
-        )
-        .unwrap();
-    let active = app.begin_frame(origin, "active provider frame").unwrap();
-
-    app.begin_owner_close(provider).unwrap();
-
-    assert!(slot.is_live(&app));
-    assert_eq!(drops.get(), 0);
-    assert!(matches!(
-        app.remove_resource(scope, DROP_FIRST),
-        Err(ResourceError::Owner(OwnerError::Closing { owner })) if owner == provider
-    ));
-    assert!(slot.is_live(&app));
-    assert_eq!(drops.get(), 0);
-    assert!(matches!(
-        app.finish_owner_close(provider),
-        Err(OwnerError::ActiveCarriers { owner }) if owner == provider
-    ));
-    assert!(slot.is_live(&app));
-    assert_eq!(drops.get(), 0);
-
-    drop(active);
-    app.finish_owner_close(provider).unwrap();
-    assert!(!slot.is_live(&app));
-    assert_eq!(drops.get(), 1);
-}
-
-#[test]
-fn scope_close_cannot_bypass_a_closing_provider_with_active_code() {
-    let drops = Rc::new(Cell::new(0));
-    let mut app = Application::new();
-    let window = app
-        .create_window_scope(
-            fret_runtime::resource::ScopeKey::from_u128(0x4106),
-            "window",
-            None,
-        )
-        .unwrap();
-    let provider = app
-        .create_owner(OwnerKind::Extension, Some(app.owner()))
-        .unwrap();
-    let origin = app.owner_origin(provider).unwrap();
-    let slot = app
-        .provide_resource_from(
-            origin,
-            window,
-            DROP_WINDOW,
-            DropProbe {
-                drops: drops.clone(),
-                panic_on_drop: false,
-            },
-        )
-        .unwrap();
-    let active = app.begin_frame(origin, "active provider frame").unwrap();
-    app.begin_owner_close(provider).unwrap();
-
-    assert!(matches!(
-        app.close_window_scope(window),
-        Err(ResourceError::Owner(OwnerError::Closing { owner })) if owner == provider
-    ));
-    assert!(slot.is_live(&app));
-    assert_eq!(drops.get(), 0);
-
-    drop(active);
-    app.finish_owner_close(provider).unwrap();
-    assert!(!slot.is_live(&app));
-    assert_eq!(drops.get(), 1);
-    app.close_window_scope(window).unwrap();
-    assert!(matches!(
-        app.scope_kind(window),
-        Err(fret_runtime::resource::ScopeError::Stale { scope }) if scope == window
-    ));
-}
-
-#[test]
-fn scope_cleanup_retry_never_clears_an_external_provider_drop_failure() {
-    let drops = Rc::new(Cell::new(0));
-    let mut app = Application::new();
-    let window = app
-        .create_window_scope(
-            fret_runtime::resource::ScopeKey::from_u128(0x4107),
-            "window",
-            None,
-        )
-        .unwrap();
-    let provider = app
-        .create_owner(OwnerKind::Extension, Some(app.owner()))
-        .unwrap();
-    let origin = app.owner_origin(provider).unwrap();
-    let slot = app
-        .provide_resource_from(
-            origin,
-            window,
-            DROP_WINDOW,
-            DropProbe {
-                drops: drops.clone(),
-                panic_on_drop: true,
-            },
-        )
-        .unwrap();
-
-    let panic = catch_unwind(AssertUnwindSafe(|| app.close_window_scope(window)));
-
-    assert!(panic.is_err());
-    assert_eq!(drops.get(), 1);
-    assert!(!slot.is_live(&app));
-    assert_eq!(app.owner_state(provider).unwrap(), OwnerState::Poisoned);
-    assert_eq!(
-        app.census().count(origin, CodeCarrierKind::TypedState),
-        1,
-        "the failed destructor must remain an epoch-census blocker"
-    );
-
-    app.close_window_scope(window).unwrap();
-
-    assert!(matches!(
-        app.scope_kind(window),
-        Err(fret_runtime::resource::ScopeError::Stale { scope }) if scope == window
-    ));
-    assert_eq!(app.owner_state(provider).unwrap(), OwnerState::Poisoned);
-    let census = app.check_epoch_empty(app.code_epoch()).unwrap_err();
-    assert!(census.blockers().iter().any(|blocker| {
-        blocker.origin() == origin && blocker.kind() == CodeCarrierKind::TypedState
-    }));
-}
-
-#[test]
-fn update_panic_restores_the_store_then_poisons_the_provider_without_notification() {
-    let mut app = Application::new();
-    let provider = app
-        .create_owner(OwnerKind::Extension, Some(app.owner()))
-        .unwrap();
-    let origin = app.owner_origin(provider).unwrap();
-    let scope = app.app_scope();
-    let slot = app
-        .provide_resource_from(origin, scope, COUNTER, Counter(1))
-        .unwrap();
-    app.take_resource_changes();
-
-    let panic = catch_unwind(AssertUnwindSafe(|| {
-        app.update_resource(scope, COUNTER, |counter, _| {
-            counter.0 = 2;
-            panic!("resource update panic");
-        })
-        .unwrap();
-    }));
-
-    assert!(panic.is_err());
-    assert_eq!(app.owner_state(provider).unwrap(), OwnerState::Poisoned);
-    assert!(matches!(
-        app.read_resource(scope, COUNTER, |_| ()),
-        Err(ResourceError::Owner(OwnerError::Poisoned { owner })) if owner == provider
-    ));
-    assert!(app.take_resource_changes().is_empty());
-    assert!(slot.is_live(&app));
-    assert!(matches!(
-        slot.revision(&app),
-        Err(ResourceError::PoisonedSlot { slot: poisoned }) if poisoned == slot.id()
-    ));
-    assert!(matches!(
-        app.remove_resource(scope, COUNTER),
-        Err(ResourceError::Owner(OwnerError::Poisoned { owner })) if owner == provider
-    ));
-}
-
-#[test]
-fn caught_nested_update_panic_cannot_commit_the_outer_slot() {
-    let mut app = Application::new();
-    let provider = app
-        .create_owner(OwnerKind::Extension, Some(app.owner()))
-        .unwrap();
-    let origin = app.owner_origin(provider).unwrap();
-    let scope = app.app_scope();
-    let outer = app
-        .provide_resource_from(origin, scope, COUNTER, Counter(1))
-        .unwrap();
-    app.provide_resource_from(origin, scope, OTHER_COUNTER, Counter(2))
-        .unwrap();
-    app.take_resource_changes();
-
-    let result = app.update_resource(scope, COUNTER, |counter, cx| {
-        let nested = catch_unwind(AssertUnwindSafe(|| {
-            cx.update_resource(scope, OTHER_COUNTER, |_, _| {
-                panic!("nested resource update panic")
-            })
-            .unwrap();
-        }));
-        assert!(nested.is_err());
-        counter.0 = 9;
-    });
-
-    assert!(matches!(
-        result,
-        Err(ResourceError::Owner(OwnerError::Poisoned { owner })) if owner == provider
-    ));
-    assert!(app.take_resource_changes().is_empty());
-    assert!(matches!(
-        outer.revision(&app),
-        Err(ResourceError::PoisonedSlot { slot }) if slot == outer.id()
-    ));
-    assert!(outer.is_live(&app));
-    assert!(matches!(
-        app.remove_resource(scope, COUNTER),
-        Err(ResourceError::Owner(OwnerError::Poisoned { owner })) if owner == provider
-    ));
 }
