@@ -1,5 +1,21 @@
 # ADR 0110: Golden-Path UI App Driver and Pipelines
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "superseded",
+  "superseded_by": [
+    "0334",
+    "0336",
+    "0337",
+    "0338"
+  ]
+}
+-->
+
+vNext supersession note (2026-07-12): ADRs 0334 and 0336-0338 replace the app-driver authoring,
+execution, hotpatch, and host ownership model. The pipeline record below is historical evidence.
+
 
 ## Upstream references (non-normative)
 
@@ -9,7 +25,7 @@ Upstream sources:
 - Zed: https://github.com/zed-industries/zed
 
 See `docs/repo-ref.md` for the optional local snapshot policy and pinned SHAs.
-Status: Accepted
+Status: Superseded
 
 ## Context
 

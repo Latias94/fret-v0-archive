@@ -1,5 +1,18 @@
 # ADR 0132: Viewport Input Forwarding — Explicit Units, Mapping Geometry, and Scale Factor
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0338"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0338 preserves explicit viewport units and mapping while
+moving target translation into focused hosts through portable ports, without renderer policy.
+This vNext amendment is not implemented yet.
+
 
 ## Upstream references (non-normative)
 

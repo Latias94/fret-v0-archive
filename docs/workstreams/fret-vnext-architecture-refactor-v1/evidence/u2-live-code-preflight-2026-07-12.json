@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "kind": "fret-vnext-u2-live-code-preflight",
+  "recorded_date": "2026-07-12",
+  "status": "blocked",
+  "scope": "U2 supervised-restart latency baseline preflight",
+  "does_not_satisfy": [
+    "U2 test scenario 7",
+    "R33",
+    "AE15"
+  ],
+  "observed_environment": {
+    "git_sha": "2d35b5e84ca5b4a000ac45d8379b7f615797f42a",
+    "git_dirty": true,
+    "target_triple": "aarch64-apple-darwin",
+    "display_online": true,
+    "display_asleep": true,
+    "power_mode": "AC Power"
+  },
+  "artifacts": {
+    "preflight": {
+      "path": "target/fret-vnext/live-code-latency/preflight-20260712/preflight.json",
+      "sha256": "7863b90e704494066c7f77c6eff240d980c6b936df93075a3b76ad9c64c91f55"
+    },
+    "smoke_measurement": {
+      "path": "target/fret-vnext/live-code-latency/smoke-20260712-4/measurement.json",
+      "sha256": "39cce99468372c52d8986945af5c7c9b9daf443f937e2e6446d3429e6489302b"
+    },
+    "smoke_terminal_outcome": {
+      "path": "target/fret-vnext/live-code-latency/smoke-20260712-4/outcome-restart-20260712T115735Z-26452-1-1.json",
+      "sha256": "05703d79ba617012e36e15dd4297c20ac8d13e0764c34a63e189dac7276fa218"
+    }
+  },
+  "observed_result": {
+    "preflight_blockers": [
+      "dirty-worktree",
+      "display-asleep"
+    ],
+    "smoke_corpus": "render-once-body-edit",
+    "smoke_outcome": "right_censored",
+    "smoke_reason": "present_timeout",
+    "committed_samples": 0,
+    "censored_samples": 1,
+    "campaign_status": "invalid"
+  },
+  "validated_protocol": [
+    "The public supervised watch loop rebuilt and spawned a replacement child after an atomic source save.",
+    "The child reached the committed-frame probe path, but an occluded Metal surface produced a right-censored terminal outcome.",
+    "The harness preserved the censored attempt and rejected the campaign instead of calculating a latency percentile from it.",
+    "The formal entrypoint rejects a dirty worktree or sleeping display before starting a campaign."
+  ],
+  "required_before_formal_campaign": [
+    "Commit the U1/U2 foundation so all measured evidence is bound to an immutable Git revision.",
+    "Wake the online native display and confirm it is not asleep.",
+    "Run the default four-corpus campaign with three warmups and thirty committed samples per corpus, with zero censored attempts.",
+    "Preserve the resulting measurement artifact, environment fingerprint, executable hashes, and raw terminal artifacts."
+  ]
+}

@@ -18,33 +18,77 @@ Non-normative code references:
   substrate shapes (window/input dispatch, scheduling, overlays, theme, and settings).
   See `docs/repo-ref.md` for optional local snapshots.
 
+## Active vNext Contract Owners
+
+ADRs 0334-0338 are the accepted vNext target and are the only active owners for the replacement
+domains below. Their initial implementation alignment is deliberately `Not implemented`.
+
+| Active ADR | Owned vNext domains |
+| --- | --- |
+| [`0334-public-authoring-and-element-lowering-v2.md`](0334-public-authoring-and-element-lowering-v2.md) | Public authoring, Entity/View identity, and the sole element-lowering call-site contract. |
+| [`0335-scoped-resources-and-transactional-extensions.md`](0335-scoped-resources-and-transactional-extensions.md) | Scoped Resources, Resource migration, transactional Extensions, ExtensionPoints, and attributable contributions. |
+| [`0336-owned-runtime-code-and-code-free-retention.md`](0336-owned-runtime-code-and-code-free-retention.md) | Runtime code ownership, code-free retention, owner/epoch work, safe points, quiescence, and census zero. |
+| [`0337-transactional-live-code-patching.md`](0337-transactional-live-code-patching.md) | Patch-candidate authenticity and the irreversible native live-code transaction/restart policy. |
+| [`0338-vnext-crate-topology-and-host-boundaries.md`](0338-vnext-crate-topology-and-host-boundaries.md) | Package topology, backend-neutral rendering, target-host lifetime, composition, and release waves. |
+
+Historical ADRs remain navigable below, but an ADR marked `Superseded` is not current contract
+truth. Retained mechanism ADRs with `amended_by` metadata remain active only together with their
+vNext amendment.
+
 ## How To Use ADRs
 
 - `Status: Accepted`: stable contract; implementations should conform.
+- `Status: Accepted (vNext contract freeze)`: accepted target contract; consult
+  `IMPLEMENTATION_ALIGNMENT.md` before assuming any API or crate exists. Acceptance is not
+  implementation evidence.
 - `Status: Proposed`: under active design; treat as a decision gate before scaling surface area (currently rare; prefer landing decisions as `Accepted` once locked).
 - `Status: Deferred`: intentionally out of framework scope for now.
+- `Status: Superseded`: historical decision replaced by the ADRs listed in `superseded_by`; do not
+  implement new work against it.
 
-## Validation-Period ADR Policy
+vNext decision relations use one machine-readable JSON comment per participating ADR:
 
-The 2026-07-12 to 2026-10-10 strategy freezes micro-ADR growth. Add a numbered ADR during this
-window only when a release blocker, external-workbench finding, regression/security issue, or
-genuinely hard-to-change cross-crate contract requires it. Prefer amending or explicitly
-superseding an existing decision when that preserves one current contract.
+```text
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "accepted-vnext-contract-freeze",
+  "alignment": "not-implemented",
+  "vnext_contract_domains": ["public-authoring"],
+  "supersedes": ["0039"],
+  "amends": []
+}
+-->
+```
+
+Replacement ADRs declare `supersedes`/`amends`; historical ADRs declare the matching
+`superseded_by`/`amended_by`. Arrays are sorted and primary amendments have exactly one owner. Check
+the complete graph with:
+
+```bash
+python3 tools/check_adr_supersession.py
+```
+
+## vNext ADR Policy
+
+The [vNext architecture refactor plan](../plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md)
+and ADRs 0334-0338 are the current contract authority. Add another numbered ADR only for a distinct
+hard-to-change contract that those owners cannot amend cleanly. Contract changes must update the
+metadata graph, this index, and `IMPLEMENTATION_ALIGNMENT.md` in the same change.
 
 The [external workbench validation plan](../plans/2026-07-12-001-refactor-external-workbench-validation-plan.md)
-establishes a minimal active-decision registry in U1 and completes lifecycle, bidirectional
-supersession, conflict, and evidence gates in U7. Until those checked views land, this index and
-`IMPLEMENTATION_ALIGNMENT.md` remain the navigation and implementation-audit surfaces; neither the
-numeric index nor the backlog below should be read as current execution priority. See also
-[`STRATEGY.md`](../../STRATEGY.md).
+remains an active follow-on after the coherent vNext V1 handoff. It does not make the superseded 0.1
+authoring, state, host, or crate graph current again. Numeric order and the backlog below are
+navigation aids, not execution priority. See [`STRATEGY.md`](../../STRATEGY.md).
 
-## Decision Backlog (What Still Needs Locking)
+## Historical And Deferred Decision Inventory
 
-This section tracks "hard-to-change" decisions that are not fully locked yet, even if adjacent ADRs
-exist. The goal is to turn each item into an `Accepted` contract (either by extending an existing
-ADR or adding a new ADR) before scaling feature surface area.
+This section preserves the pre-vNext backlog as navigation and mechanism evidence. It is not an
+active execution queue. Before resuming an item, rebase its owner, terminology, and dependency
+direction onto ADRs 0334-0338 and the active vNext unit graph. Entries that name deleted target
+crates describe their historical proposal, not an allowed target architecture.
 
-### P0 (Lock before scaling the UI kit)
+### Historical P0 Labels
 
 - **Frame Pipeline v2 + ViewBoundary execution model**
   - Proposed: `docs/adr/0327-frame-pipeline-v2-and-view-boundaries.md`
@@ -96,7 +140,8 @@ ADR or adding a new ADR) before scaling feature surface area.
 
 - **Creative authoring surface (ecosystem recipes)**
   - Proposed: `docs/adr/0245-ecosystem-visual-recipes-and-creative-authoring-surface-v1.md`
-  - Decide: `fret-ui-kit` as the canonical recipe/catalog layer that resolves to mechanism with capability/budget fallbacks.
+  - Rebase: the historical proposal named `fret-ui-kit`; ADR 0338 instead assigns neutral
+    interaction to `fret-ui-primitives` and recipes/catalogs to focused recipe owners.
 
 - **Pointer coordinate spaces (window-local vs element-local, transform-aware)**
   - Proposed: `docs/adr/0238-pointer-coordinate-spaces-and-element-local-mapping-v1.md`
@@ -115,7 +160,8 @@ ADR or adding a new ADR) before scaling feature surface area.
 
 - **User-facing effect recipes and tier selection (Tier A vs Tier B)**
   - Proposed: `docs/adr/0134-effect-recipes-and-tier-selection-v1.md`
-  - Decide: recommended user story for postprocessing, and the stable recipe authoring pattern for `fret-ui-kit`.
+  - Rebase: decide the user-facing postprocessing story through focused recipe owners; do not
+    restore the deleted `fret-ui-kit` aggregate.
 
 - **Renderer budgets (intermediates + streaming uploads)**
   - Proposed: `docs/adr/0118-renderer-intermediate-budgets-and-effect-degradation-v1.md`,
@@ -149,7 +195,7 @@ ADR or adding a new ADR) before scaling feature surface area.
   - Update: `docs/adr/0083-multi-window-degradation-policy.md` (Accepted)
   - Implement: `crates/fret-core` import fallback + `ecosystem/fret-docking` tear-off degradation (demo harness still recommended).
 
-### P1 (Lock soon; otherwise behavior will drift)
+### Historical P1 Labels
 
 - **Docking split sizing + resizable primitive contract**
   - Update: `docs/adr/0077-resizable-panel-groups-and-docking-split-sizing.md` (Accepted)
@@ -183,11 +229,15 @@ ADR or adding a new ADR) before scaling feature surface area.
 
 Use this as the “what should I read first?” map when implementing a subsystem.
 
-- **Declarative/composable authoring (GPUI-style)**: `docs/adr/0028-declarative-elements-and-element-state.md`, `docs/adr/0039-component-authoring-model-render-renderonce-and-intoelement.md`, `docs/adr/0031-app-owned-models-and-leasing-updates.md`, `docs/adr/0330-retained-runtime-internal-and-compat-surface.md`
-- **Product language and ecosystem positioning**: `docs/adr/0328-product-language-and-ecosystem-positioning.md`, `docs/adr/0027-framework-scope-and-responsibilities.md`, `docs/adr/0109-user-facing-crate-surfaces-and-golden-path.md`, `docs/adr/0154-ecosystem-crate-taxonomy-glue-and-ui-kit-split-v1.md`
+- **vNext public authoring + identity**: `docs/adr/0334-public-authoring-and-element-lowering-v2.md`
+- **vNext scoped state + extensions**: `docs/adr/0335-scoped-resources-and-transactional-extensions.md`
+- **vNext code ownership + retained lifetime**: `docs/adr/0336-owned-runtime-code-and-code-free-retention.md`
+- **vNext native live code + restart**: `docs/adr/0337-transactional-live-code-patching.md`
+- **vNext crates + renderer/host boundary**: `docs/adr/0338-vnext-crate-topology-and-host-boundaries.md`
+- **Product language and ecosystem positioning**: `docs/adr/0328-product-language-and-ecosystem-positioning.md`, `docs/adr/0027-framework-scope-and-responsibilities.md`, `docs/adr/0338-vnext-crate-topology-and-host-boundaries.md`
 - **Typed actions + action dispatch (action-first authoring)**: `docs/adr/0307-action-registry-and-typed-action-dispatch-v1.md`, `docs/adr/0312-payload-actions-v2.md`, `docs/adr/0020-focus-and-command-routing.md`, `docs/adr/0021-keymap-file-format.md`, `docs/adr/0218-input-dispatch-phases-prevent-default-and-action-availability-v2.md`
-- **View runtime + hooks (ecosystem authoring loop)**: `docs/adr/0308-view-authoring-runtime-and-hooks-v1.md`, `docs/adr/0319-public-authoring-state-lanes-and-identity-contract-v1.md`, `docs/adr/0213-cache-roots-and-cached-subtree-semantics-v1.md`, `docs/adr/0051-model-observation-and-ui-invalidation-propagation.md`, `docs/adr/0223-authoring-paradigm-app-owned-models-and-state-helpers-v1.md`
-- **Frame pipeline + runtime view boundaries**: `docs/adr/0327-frame-pipeline-v2-and-view-boundaries.md`, `docs/adr/0213-cache-roots-and-cached-subtree-semantics-v1.md`, `docs/adr/0165-dirty-views-and-notify-gpui-aligned.md`, `docs/adr/0175-prepaint-windowed-virtual-surfaces.md`, `docs/adr/0055-frame-recording-and-subtree-replay-caching.md`
+- **View runtime + stateful/stateless composition**: `docs/adr/0334-public-authoring-and-element-lowering-v2.md`, `docs/adr/0335-scoped-resources-and-transactional-extensions.md`, `docs/adr/0336-owned-runtime-code-and-code-free-retention.md`
+- **Frame pipeline + runtime view boundaries**: `docs/adr/0327-frame-pipeline-v2-and-view-boundaries.md`, `docs/adr/0334-public-authoring-and-element-lowering-v2.md`, `docs/adr/0336-owned-runtime-code-and-code-free-retention.md`, `docs/adr/0165-dirty-views-and-notify-gpui-aligned.md`, `docs/adr/0175-prepaint-windowed-virtual-surfaces.md`
 - **Fluent authoring ergonomics (unified builder surface)**: `docs/adr/0160-unified-authoring-builder-surface-v1.md`
 - **Declarative layout semantics (Flex + sizing)**: `docs/adr/0057-declarative-layout-style-and-flex-semantics.md`, `docs/adr/0035-layout-constraints-and-optional-taffy-integration.md`, `docs/adr/0042-virtualization-and-large-lists.md`
 - **Direction / RTL boundary (logical LTR/RTL only)**: `docs/adr/0329-direction-and-writing-mode-boundary.md`, `docs/audits/radix-direction.md`
@@ -219,10 +269,10 @@ Use this as the “what should I read first?” map when implementing a subsyste
 - **Renderer clipping (soft/rounded)**: `docs/adr/0063-rounded-clipping-and-soft-clip-masks.md`
 - **Icons (semantic keys + SVG-first packaging)**: `docs/adr/0065-icon-system-and-asset-packaging.md`
 - **Portable asset locator + resolver contract**: `docs/adr/0317-portable-asset-locator-and-resolver-contract-v1.md`, `docs/adr/0065-icon-system-and-asset-packaging.md`, `docs/adr/0147-font-stack-bootstrap-and-textfontstackkey-v1.md`
-- **Editor interaction affordances (selection/docking highlights)**: `docs/adr/0030-shape-rendering-and-sdf-semantics.md`, `docs/adr/0039-component-authoring-model-render-renderonce-and-intoelement.md`, `docs/adr/0011-overlays-and-multi-root.md`
+- **Editor interaction affordances (selection/docking highlights)**: `docs/adr/0030-shape-rendering-and-sdf-semantics.md`, `docs/adr/0334-public-authoring-and-element-lowering-v2.md`, `docs/adr/0011-overlays-and-multi-root.md`
 - **Engine viewports (embedded 3D)**: `docs/adr/0010-wgpu-context-ownership.md`, `docs/adr/0015-frame-lifecycle-and-submission-order.md`, `docs/adr/0025-viewport-input-forwarding.md`, `docs/adr/0038-engine-render-hook-and-submission-coordinator.md`
 - **Viewport tools and overlays**: `docs/adr/0153-viewport-tooling-host-helpers-and-arbitration-v1.md`, `docs/adr/0049-viewport-tools-input-capture-and-overlays.md`
-- **Ecosystem crates (glue vs kit vs primitives)**: `docs/adr/0154-ecosystem-crate-taxonomy-glue-and-ui-kit-split-v1.md`
+- **Ecosystem crate ownership**: `docs/adr/0338-vnext-crate-topology-and-host-boundaries.md`, `docs/adr/0335-scoped-resources-and-transactional-extensions.md`
 - **Inspector / property editing (example editor layer)**: `docs/adr/0048-inspector-property-protocol-and-editor-registry.md`
 - **Theme tokens and theme config (P0 styling)**: `docs/adr/0032-style-tokens-and-theme-resolution.md`, `docs/adr/0050-theme-config-schema-and-baseline-tokens.md`
 - **State-driven style resolution (interactive states)**: `docs/adr/0219-state-driven-style-resolution-v1.md`
@@ -230,16 +280,17 @@ Use this as the “what should I read first?” map when implementing a subsyste
 - **Focus rings (outline) and focus-visible**: `docs/adr/0061-focus-rings-and-focus-visible.md`
 - **Component sizing/density (Tailwind-like scales)**: `docs/adr/0056-component-size-and-density-system.md`
 - **Editor-scale performance**: `docs/adr/0042-virtualization-and-large-lists.md`, `docs/adr/0070-virtualization-contract.md`, `docs/adr/0034-timers-animation-and-redraw-scheduling.md`, `docs/adr/0036-observability-tracing-and-ui-inspector-hooks.md`, `docs/adr/0055-frame-recording-and-subtree-replay-caching.md`, `docs/adr/0213-cache-roots-and-cached-subtree-semantics-v1.md`
-- **Model observation / reactive invalidation (GPUI-style)**: `docs/adr/0051-model-observation-and-ui-invalidation-propagation.md`, `docs/adr/0031-app-owned-models-and-leasing-updates.md`, `docs/adr/0005-retained-ui-tree.md`
+- **Entity/Resource observation and invalidation**: `docs/adr/0334-public-authoring-and-element-lowering-v2.md`, `docs/adr/0335-scoped-resources-and-transactional-extensions.md`, `docs/adr/0005-retained-ui-tree.md`
 - **Editor-scale lists contract (keys + data source)**: `docs/adr/0047-virtual-list-data-source-and-stable-item-keys.md`
 
 Note: P0 explicitly defers “dashed borders” as a general `SceneOp::Quad` feature. Implement dashed selection rectangles
 and docking drop-zone highlights as component-level overlay primitives that expand into multiple short `SceneOp::Quad`
 segments (see ADR 0030 and ADR 0039 for the rationale and semantics).
 
-## Code Entry Points (Where To Start Reading Code)
+## Code Entry Points (Current Implementation)
 
-These anchors are intentionally few; use `rg` to drill down from them.
+These anchors describe the current 0.1 implementation and migration evidence, not the accepted vNext
+package graph. Use `rg` to drill down from them and ADR 0338 to determine the target owner.
 
 - App/effects/models: `crates/fret-app/src/app.rs`
 - Desktop runner (winit + wgpu): `crates/fret-launch/src/runner/mod.rs`
@@ -249,35 +300,13 @@ These anchors are intentionally few; use `rg` to drill down from them.
 - Renderer (quads/SDF/text hooks): `crates/fret-render-wgpu/src/renderer/mod.rs`
 - Demo (end-to-end wiring): `apps/fret-examples/src/components_gallery.rs`, `apps/fret-examples/src/docking_demo.rs`
 
-## Current Focus (“Decide Early”)
+## Current Focus
 
-These ADRs are intentionally prioritized because they tend to cause large rewrites if decided late:
-
-- `docs/adr/0028-declarative-elements-and-element-state.md` (authoring/runtime model)
-- `docs/adr/0029-text-pipeline-and-atlas-strategy.md` (text implementation strategy)
-- `docs/adr/0058-typography-v1-textstyle-weight-lineheight-tracking.md` (typography expressiveness)
-- `docs/adr/0045-text-geometry-queries-hit-testing-and-caret-metrics.md` (text geometry query boundary)
-- `docs/adr/0046-multiline-text-layout-and-geometry-queries.md` (multiline geometry semantics)
-- `docs/adr/0030-shape-rendering-and-sdf-semantics.md` (shape semantics over SDF)
-- `docs/adr/0031-app-owned-models-and-leasing-updates.md` (GPUI-style ownership + updates)
-- `docs/adr/0032-style-tokens-and-theme-resolution.md` (typed styling + theming)
-- `docs/adr/0033-semantics-tree-and-accessibility-bridge.md` (A11y-ready semantics tree)
-- `docs/adr/0034-timers-animation-and-redraw-scheduling.md` (event-driven scheduling + continuous mode)
-- `docs/adr/0035-layout-constraints-and-optional-taffy-integration.md` (hybrid layout, editor-friendly)
-- `docs/adr/0057-declarative-layout-style-and-flex-semantics.md` (Tailwind-friendly sizing + Flex semantics)
-- `docs/adr/0113-available-space-and-non-reentrant-measurement.md` (constraint-correct measurement, avoid layout re-entry)
-- `docs/adr/0114-window-scoped-layout-engine-and-viewport-roots.md` (multi-viewport end-state for declarative flow layout)
-- `docs/adr/0036-observability-tracing-and-ui-inspector-hooks.md` (profiling and inspector hooks)
-- `docs/adr/0055-frame-recording-and-subtree-replay-caching.md` (recording/replay caching for editor-scale UI)
-- `docs/adr/0213-cache-roots-and-cached-subtree-semantics-v1.md` (cache roots / cached subtree semantics for GPUI-style composition)
-- `docs/adr/0037-workspace-boundaries-and-components-repository.md` (workspace boundaries + external components repo)
-- `docs/adr/0038-engine-render-hook-and-submission-coordinator.md` (engine integration without queue ownership)
-- `docs/adr/0039-component-authoring-model-render-renderonce-and-intoelement.md` (composable authoring layer)
-- `docs/adr/0040-color-management-and-compositing-contracts.md` (linear compositor + viewport encoding metadata)
-- `docs/adr/0101-semantic-theme-keys-and-extensible-token-registry.md` (semantic-first theming, shadcn alignment)
-- `docs/adr/0041-drag-and-drop-clipboard-and-cross-window-drag-sessions.md` (cross-window internal drag + clipboard boundary)
-- `docs/adr/0042-virtualization-and-large-lists.md` (virtualization contract for editor-scale surfaces)
-- `docs/adr/0043-shortcut-arbitration-pending-bindings-and-altgr.md` (shortcut arbitration + AltGr + pending bindings)
+Implementation priority is ADRs 0334-0338 in dependency order through the active vNext workstream.
+Existing layout, focus, input, text, paint, semantics, docking, and renderer ADRs remain mechanism
+constraints where they do not conflict with the vNext metadata graph. The five replacement ADRs
+must stay `Not implemented` until their required code/tests exist; coherence fixtures and plans are
+contract feasibility evidence, not implementation alignment.
 
 ## Organization Policy
 

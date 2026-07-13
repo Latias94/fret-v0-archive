@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "kind": "fret-vnext-u2-live-code-preflight-recheck",
+  "recorded_date": "2026-07-12",
+  "status": "blocked",
+  "scope": "U2 formal supervised-restart latency campaign preflight recheck",
+  "does_not_satisfy": [
+    "U2 test scenario 7",
+    "R33",
+    "AE15"
+  ],
+  "raw_artifact": {
+    "path": "target/fret-vnext/live-code-latency/restart-20260712T124820Z-65536/preflight.json",
+    "sha256": "275a4ce1e1c757ea530b743f4ceaa93d7d3e91ba08230e142b2941347096a672"
+  },
+  "observed_environment": {
+    "git_sha": "2d35b5e84ca5b4a000ac45d8379b7f615797f42a",
+    "git_dirty": true,
+    "target_triple": "aarch64-apple-darwin",
+    "display_online": true,
+    "display_awake": "unknown",
+    "power_mode": "AC Power"
+  },
+  "observed_result": {
+    "preflight_blockers": [
+      "dirty-worktree",
+      "display-awake-state-unavailable"
+    ],
+    "campaign_started": false,
+    "campaign_status": "not-produced"
+  },
+  "validated_protocol": [
+    "The formal entrypoint refused to start a campaign while the source revision is mutable.",
+    "An online display without an explicit awake state is not accepted as committed-frame evidence.",
+    "No latency summary, sample artifact, or R33 conclusion was emitted from this blocked preflight."
+  ],
+  "required_before_formal_campaign": [
+    "Commit the U1/U2 foundation and bind the mechanism baseline to that immutable Git revision.",
+    "Run on a native display whose online and awake states are both explicitly observable.",
+    "Preserve the resulting four-corpus campaign artifacts after three committed warmups and thirty committed samples per corpus."
+  ]
+}

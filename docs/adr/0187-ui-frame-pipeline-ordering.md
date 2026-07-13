@@ -1,6 +1,20 @@
 # ADR 0187: UI Frame Pipeline Ordering (Propagate → Mount → Layout/Paint)
 
-- Status: Proposed
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "superseded",
+  "superseded_by": [
+    "0334",
+    "0335"
+  ]
+}
+-->
+
+vNext supersession note (2026-07-12): ADRs 0334 and 0335 replace Model/global propagation with
+Entity and Resource observation transactions. The frame-ordering record below is historical.
+
+Status: Superseded
 - Date: 2026-01-16
 
 ## Context

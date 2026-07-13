@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Sequence
 
+import _legacy_surface_policy as legacy_surface
 from _gate_lib import strip_rust_comments
 
 
@@ -6019,6 +6020,94 @@ def _scan_obsolete_pre_release_version_names(root: Path) -> list[SurfaceViolatio
     return violations
 
 
+def _check_legacy_surface_ledger(
+    root: Path,
+    *,
+    compare_ref: str | None,
+    required: bool,
+) -> list[SurfaceViolation]:
+    ledger_path = root / legacy_surface.LEDGER_RELATIVE_PATH
+    if not ledger_path.is_file():
+        if not required:
+            return []
+        return [
+            SurfaceViolation(
+                rule="legacy-surface-ledger-missing",
+                path=ledger_path,
+                line_no=1,
+                message="the repository legacy-surface retirement ledger is required",
+            )
+        ]
+
+    if compare_ref is None:
+        return [
+            SurfaceViolation(
+                rule="legacy-surface-compare-ref-required",
+                path=ledger_path,
+                line_no=1,
+                message=(
+                    "legacy-surface validation requires a comparison commit; "
+                    "current-only validation cannot prove monotonic retirement"
+                ),
+            )
+        ]
+
+    try:
+        ledger = legacy_surface.load_ledger(ledger_path)
+        required_roots = legacy_surface.required_roots_from_disposition(root)
+        compare_commit = legacy_surface.resolve_commit(root, compare_ref)
+        compare_ledger = legacy_surface.load_ledger_at_ref(root, compare_commit)
+        baseline_commit = ledger.get("baseline_commit")
+        if not isinstance(baseline_commit, str):
+            baseline_observations = None
+        else:
+            ledger_roots = {
+                entry["path"]
+                for entry in ledger.get("roots", [])
+                if isinstance(entry, dict) and isinstance(entry.get("path"), str)
+            }
+            canonical_baseline, baseline_observations = (
+                legacy_surface.scan_observations_at_commit(
+                    root,
+                    baseline_commit,
+                    required_roots | ledger_roots,
+                )
+            )
+            legacy_surface.ensure_baseline_lineage(
+                root,
+                baseline_commit=canonical_baseline,
+                compare_commit=compare_commit,
+                initial_introduction=compare_ledger is None,
+            )
+        ledger_violations = legacy_surface.check_ledger(
+            root,
+            ledger,
+            required_roots=required_roots,
+            compare_ledger=compare_ledger,
+            baseline_observations=baseline_observations,
+        )
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        return [
+            SurfaceViolation(
+                rule="legacy-surface-ledger-unreadable",
+                path=ledger_path,
+                line_no=1,
+                message=f"could not validate the legacy-surface ledger: {error}",
+            )
+        ]
+
+    return [
+        SurfaceViolation(
+            rule=violation.rule,
+            path=violation.path,
+            line_no=violation.line_no,
+            message=violation.message,
+            source=violation.source,
+        )
+        for violation in ledger_violations
+    ]
+
+
 def check_surface_policy(
     root: Path,
     *,
@@ -6030,6 +6119,8 @@ def check_surface_policy(
     policy_recipe_surfaces: Sequence[SurfacePath] = POLICY_RECIPE_SURFACES,
     mechanism_root_surfaces: Sequence[SurfacePath] = MECHANISM_ROOT_SURFACES,
     public_example_scan_roots: Sequence[str] = PUBLIC_EXAMPLE_SCAN_ROOTS,
+    legacy_compare_ref: str | None = None,
+    enforce_legacy_surface: bool | None = None,
 ) -> list[SurfaceViolation]:
     specs = [
         *default_surfaces,
@@ -6083,6 +6174,16 @@ def check_surface_policy(
         violations.extend(_scan_mechanism_root(root, spec))
     violations.extend(_scan_mechanism_public_members(root))
 
+    if enforce_legacy_surface is None:
+        enforce_legacy_surface = (root / legacy_surface.LEDGER_RELATIVE_PATH).is_file()
+    violations.extend(
+        _check_legacy_surface_ledger(
+            root,
+            compare_ref=legacy_compare_ref,
+            required=enforce_legacy_surface,
+        )
+    )
+
     return violations
 
 
@@ -6114,10 +6215,22 @@ def main(argv: Sequence[str]) -> int:
         default=WORKSPACE_ROOT,
         help="repository root to scan (default: current Fret workspace root)",
     )
+    parser.add_argument(
+        "--compare-ref",
+        required=True,
+        help=(
+            "Git commit whose legacy-surface ledger is the monotonic comparison baseline; "
+            "a ref predating the ledger is accepted only when baseline_commit blobs reproduce it"
+        ),
+    )
     args = parser.parse_args(argv)
 
     root = args.root.resolve()
-    violations = check_surface_policy(root)
+    violations = check_surface_policy(
+        root,
+        legacy_compare_ref=args.compare_ref,
+        enforce_legacy_surface=True,
+    )
     _print_violations(root, violations)
     return 1 if violations else 0
 

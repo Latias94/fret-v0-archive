@@ -23,6 +23,8 @@ pub(super) struct WindowRedrawPresentInput<'a, 'window, D: WinitAppDriver> {
     pub(super) scene_chunks: &'a SceneChunkManifest,
     pub(super) tick_id: TickId,
     pub(super) frame_id: &'a mut FrameId,
+    pub(super) committed_frame_probe:
+        &'a mut Option<super::committed_frame_probe::PendingCommittedFrameProbe>,
     pub(super) scale_factor: f32,
     pub(super) clear_color: ClearColor,
     pub(super) engine_command_buffers: Vec<wgpu::CommandBuffer>,
@@ -100,18 +102,21 @@ pub(super) fn present_window_redraw_frame<D: WinitAppDriver>(
                 },
             );
 
-        super::window_redraw_present_submit::submit_window_redraw_present_frame(
-            super::window_redraw_present_submit::WindowRedrawPresentSubmitInput {
-                context: input.context,
-                command_buffers: capture_commands.command_buffers,
-                present_target,
-            },
-        );
+        let present_outcome =
+            super::window_redraw_present_submit::submit_window_redraw_present_frame(
+                super::window_redraw_present_submit::WindowRedrawPresentSubmitInput {
+                    context: input.context,
+                    command_buffers: capture_commands.command_buffers,
+                    present_target,
+                },
+            );
         super::window_redraw_present_finish::finish_window_redraw_present_frame(
             super::window_redraw_present_finish::WindowRedrawPresentFinishInput {
                 app: input.app,
                 frame_id: input.frame_id,
                 app_window: input.app_window,
+                present_outcome,
+                committed_frame_probe: input.committed_frame_probe,
                 keepalive: input.engine_keepalive,
                 #[cfg(feature = "diag-screenshots")]
                 diag_screenshots: input.diag_screenshots.as_mut(),

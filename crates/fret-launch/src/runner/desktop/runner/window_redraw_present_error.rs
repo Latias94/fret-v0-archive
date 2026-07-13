@@ -13,6 +13,15 @@ impl<D: WinitAppDriver> WinitRunner<D> {
         app_window: AppWindowId,
         err: RenderError,
     ) {
+        if self.committed_frame_probe.is_some() {
+            let window_state = self.windows.get(app_window);
+            eprintln!(
+                "error: committed-frame probe could not observe a present for window={app_window:?} visible={:?} minimized={:?} focused={:?}: {err:?}",
+                window_state.and_then(|state| state.window.is_visible()),
+                window_state.and_then(|state| state.window.is_minimized()),
+                window_state.map(|state| state.window.has_focus()),
+            );
+        }
         match err {
             RenderError::SurfaceAcquireFailed {
                 source: SurfaceAcquireError::Lost,

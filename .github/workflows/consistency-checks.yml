@@ -14,6 +14,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
+          fetch-depth: 0
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@master
@@ -23,11 +24,127 @@ jobs:
       - name: Cache dependencies
         uses: Swatinem/rust-cache@v2
 
+      - name: Test ADR supersession checker
+        run: python3 tools/test_check_adr_supersession.py
+
+      - name: Test layering checker
+        run: python3 tools/test_check_layering.py
+
+      - name: Test surface policy checker
+        run: python3 tools/test_check_surface_policy.py
+
+      - name: Test legacy surface policy checker
+        run: python3 tools/test_legacy_surface_policy.py
+
+      - name: Test vNext topology checker
+        run: python3 tools/test_check_vnext_topology.py
+
+      - name: Test vNext topology ledger
+        run: python3 tools/test_vnext_topology_ledger.py
+
+      - name: Test vNext topology workspace projection
+        run: python3 tools/test_vnext_topology_workspace.py
+
+      - name: Test vNext topology reference scanning
+        run: python3 tools/test_vnext_topology_references.py
+
+      - name: Test vNext mechanism manifest contract
+        run: python3 tools/test_vnext_mechanism_manifest_contract.py
+
+      - name: Test vNext mechanism snapshots
+        run: python3 tools/test_vnext_mechanism_snapshots.py
+
+      - name: Test vNext mechanism Rust discovery
+        run: python3 tools/test_vnext_mechanism_rust_tests.py
+
+      - name: Test vNext mechanism checker facts
+        run: python3 tools/test_vnext_mechanism_checker.py
+
+      - name: Test vNext mechanism baseline checker
+        run: python3 tools/test_check_vnext_mechanism_baseline.py
+
+      - name: Test vNext mechanism oracle generator
+        run: python3 tools/test_generate_vnext_mechanism_oracles.py
+
+      - name: Test vNext live-code latency protocol
+        run: python3 tools/test_vnext_live_code_protocol.py
+
+      - name: Test vNext live-code latency artifacts
+        run: python3 tools/test_vnext_live_code_artifacts.py
+
+      - name: Test vNext live-code latency environment
+        run: python3 tools/test_vnext_live_code_environment.py
+
+      - name: Test vNext live-code latency runner
+        run: python3 tools/test_vnext_live_code_runner.py
+
+      - name: Test vNext live-code latency CLI harness
+        run: python3 tools/test_measure_vnext_live_code_latency.py
+
+      - name: Test consumption profile checker
+        run: python3 tools/test_check_consumption_profiles.py
+
+      - name: Test vNext CI wiring
+        run: python3 tools/test_vnext_ci_wiring.py
+
       - name: Check ADR numbering
         run: python3 tools/check_adr_numbers.py
 
+      - name: Check ADR supersession graph
+        run: python3 tools/check_adr_supersession.py
+
+      - name: Check vNext package topology
+        run: python3 tools/check_vnext_topology.py
+
       - name: Check layering policy
         run: python3 tools/check_layering.py
+
+      - name: Resolve architecture comparison base
+        id: comparison-base
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            candidate="$PR_BASE_SHA"
+          else
+            candidate="$PUSH_BEFORE_SHA"
+          fi
+
+          if [[ -z "$candidate" ]] || [[ "$candidate" =~ ^0+$ ]]; then
+            echo "::error::architecture comparison base is required once comparison-controlled contracts exist"
+            exit 1
+          fi
+
+          if ! resolved_sha="$(git rev-parse --verify "${candidate}^{commit}" 2>/dev/null)"; then
+            echo "::error::architecture comparison base unavailable: $candidate"
+            exit 1
+          fi
+          echo "sha=$resolved_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Check comparison-controlled architecture policies
+        shell: bash
+        env:
+          COMPARISON_SHA: ${{ steps.comparison-base.outputs.sha }}
+        run: |
+          set -euo pipefail
+          python3 tools/check_surface_policy.py --compare-ref "$COMPARISON_SHA"
+          if ! mechanism_baseline_entry="$(git ls-tree --name-only "$COMPARISON_SHA" -- tools/vnext/mechanism_baseline.toml)"; then
+            echo "::error::cannot inspect mechanism baseline at comparison commit $COMPARISON_SHA"
+            exit 1
+          fi
+
+          mechanism_args=(--compare-ref "$COMPARISON_SHA")
+          if [[ -z "$mechanism_baseline_entry" ]]; then
+            mechanism_args+=(--initial-baseline)
+          elif [[ "$mechanism_baseline_entry" != "tools/vnext/mechanism_baseline.toml" ]]; then
+            echo "::error::unexpected mechanism baseline entry at comparison commit: $mechanism_baseline_entry"
+            exit 1
+          fi
+          python3 tools/check_vnext_mechanism_baseline.py "${mechanism_args[@]}"
 
       - name: Check execution surface
         run: python3 tools/check_execution_surface.py

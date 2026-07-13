@@ -6,6 +6,18 @@ This document intentionally focuses on decisions that minimize future rewrites.
 
 If you are new to the repository, start with `docs/README.md`.
 
+## vNext Architecture Authority and Current State
+
+ADRs 0334-0338 define the accepted vNext target for public authoring, Entity/View identity,
+scoped Resources, transactional Extensions, runtime code ownership, live-code transactions, crate
+topology, rendering, and target hosts. Their initial implementation alignment is `Not implemented`.
+
+The paths, crate names, commands, and code anchors described as current below are the runnable 0.1
+implementation and migration evidence. They are not the canonical vNext API or final crate
+topology. Characterized layout, focus, input, text, paint, semantics, docking, renderer, and
+diagnostics mechanisms remain authoritative unless an explicitly named vNext ADR changes their
+observable contract.
+
 ## Scope
 
 Fret is a **UI framework** for editor-grade application surfaces, not an editor product or engine.
@@ -22,20 +34,26 @@ See `docs/adr/0027-framework-scope-and-responsibilities.md` and
 
 Framework cross-crate contracts are tracked as ADRs.
 
-Current focus (hard-to-change ADRs that should be treated as “locked contracts” unless explicitly revised):
+The active vNext hard-contract owners are:
+
+- `docs/adr/0334-public-authoring-and-element-lowering-v2.md`
+- `docs/adr/0335-scoped-resources-and-transactional-extensions.md`
+- `docs/adr/0336-owned-runtime-code-and-code-free-retention.md`
+- `docs/adr/0337-transactional-live-code-patching.md`
+- `docs/adr/0338-vnext-crate-topology-and-host-boundaries.md`
+
+The following mechanism ADRs remain important and are amended by the vNext owner set where their
+old public/control-plane vocabulary conflicts:
 
 - `docs/adr/0028-declarative-elements-and-element-state.md` (declarative/composable UI model)
-- `docs/adr/0039-component-authoring-model-render-renderonce-and-intoelement.md` (component authoring ergonomics)
 - `docs/adr/0029-text-pipeline-and-atlas-strategy.md` (text shaping/atlas strategy)
 - `docs/adr/0030-shape-rendering-and-sdf-semantics.md` (shape semantics over SDF)
-- `docs/adr/0031-app-owned-models-and-leasing-updates.md` (ownership + borrow-friendly updates)
 - `docs/adr/0032-style-tokens-and-theme-resolution.md` (typed theming and style resolution)
 - `docs/adr/0033-semantics-tree-and-accessibility-bridge.md` (semantics tree + A11y bridge boundary)
 - `docs/adr/0034-timers-animation-and-redraw-scheduling.md` (timers/animation/scheduling)
 - `docs/adr/0035-layout-constraints-and-optional-taffy-integration.md` (layout constraints + optional Flex/Grid)
 - `docs/adr/0057-declarative-layout-style-and-flex-semantics.md` (Tailwind-friendly sizing + Flex semantics)
 - `docs/adr/0036-observability-tracing-and-ui-inspector-hooks.md` (tracing + inspector hooks)
-- `docs/adr/0037-workspace-boundaries-and-components-repository.md` (workspace boundaries + `fret-components` repo)
 - `docs/adr/0038-engine-render-hook-and-submission-coordinator.md` (engine integration without queue ownership)
 
 For the full, module-oriented ADR index, see `docs/adr/README.md`.
@@ -54,22 +72,52 @@ For the full, module-oriented ADR index, see `docs/adr/README.md`.
 - Perfect text fidelity/IME on day one.
 - Mobile as a first-class target.
 
-## High-Level Layering
+## vNext High-Level Layering
 
-1. **Platform layer**: OS windows, event loop, input events, clipboard, IME, drag-and-drop.
-2. **UI core**: UI runtime (layout, hit-testing, focus/keyboard routing, docking model, display list).
-3. **Renderer**: translates the display list to GPU work (wgpu), manages atlas/resources, presents to surfaces.
+1. **Portable kernel**: code-free IDs/data, platform ports, concrete runtime ownership, UI lowering
+   and retained mechanisms, and a backend-neutral render contract.
+2. **Concrete rendering**: `fret-render-wgpu` owns devices, queues, GPU surfaces, atlases,
+   resources, submission, and presentation behind the neutral render contract.
+3. **Target hosts**: native and web hosts retain the OS Window or Canvas, translate target events,
+   and grant a generational `SurfaceTargetLease`; they neither select nor import wgpu.
+4. **Policy and recipes**: headless state machines, design-system-neutral primitives, and recipe
+   crates remain outside kernel crates.
+5. **Composition**: the taught `fret` facade selects one target host, the default renderer,
+   defaults, and optional native-live adapter without owning their implementations.
 
-The renderer must support both hosting topologies via a **host-provided GPU context**:
+The concrete renderer still supports both GPU ownership topologies through its advanced injection
+contract:
 
 - **Editor-hosted**: Fret creates `wgpu::Instance/Adapter/Device/Queue` and shares `Device/Queue` with the engine.
 - **Engine-hosted**: the engine creates `wgpu::Instance/Adapter/Device/Queue` and passes the context to Fret.
 
-In both cases, surface creation must use the same `wgpu::Instance` as the device (see ADR 0010).
+In both cases, surface creation must use the same `wgpu::Instance` as the device (see ADR 0010), but
+the target host never sees that wgpu object. Surface creation and lifetime are renderer-owned and
+bound to a host-retained target lease with explicit release acknowledgement.
 
-## Crate Layout (Workspace)
+## vNext Target Crate Roles
 
-Crate boundaries are locked in ADR 0092: `docs/adr/0092-crate-structure-core-backends-apps.md`.
+- `fret-core`: stable code-free values.
+- `fret-platform`: portable target/service ports.
+- `fret-runtime`: application lifecycle, Entity storage, scopes, Resources, Extensions, owners,
+  epochs, handlers, Task/Subscription work, and live-code coordination.
+- `fret-ui`: Entity/View and RenderOnce lowering plus retained UI mechanisms.
+- `fret-render`: backend-neutral frame, resource, target-lease, capability, result, and render-driver
+  contracts.
+- `fret-render-wgpu`: concrete GPU implementation.
+- `fret-host-winit` and `fret-host-web`: target-specific hosts that depend only on neutral render
+  ports; the web host also owns the DOM/ARIA mirror and deterministic full reload.
+- `fret-live-subsecond`: optional injected patch-engine adapter.
+- `fret-ui-headless`, `fret-ui-primitives`, and recipe crates: reusable state, neutral interaction
+  policy, and design-system policy respectively.
+- `fret-diag-runtime`: optional diagnostics implementation.
+- `fret`: sole taught composition root; `fretboard`: public scaffolding, diagnostics tooling,
+  authoritative patch-manifest production, and restart supervision.
+
+## Current 0.1 Crate Layout (Migration Inventory)
+
+This list describes the current checkout. ADR 0092 is superseded by ADR 0338 for the target
+topology.
 
 - `crates/fret-core`: platform-agnostic core (IDs, geometry, docking model, layout/input contracts).
 - `crates/fret-runtime`: host-facing runtime boundary traits + portable value types used by `fret-ui` (ADR 0052).
@@ -94,9 +142,9 @@ Crate boundaries are locked in ADR 0092: `docs/adr/0092-crate-structure-core-bac
 - `apps/fret-demo-web`: wasm demo shell (Trunk + `#[wasm_bindgen(start)]`, thin shell over `fret-examples`).
 - `apps/fretboard`: dev CLI for running native/web demos and generating starter templates.
 
-## Repository Layout (Future)
+## Historical 0.1 Repository Split Direction
 
-To keep the framework stable while allowing editor-grade components to scale, the planned split is:
+This older extraction direction is retained as context, not as the active vNext topology:
 
 - Core repo: `fret` (framework + backends + demos).
 - Components repo: `fret-components` (multiple `fret-components-*` crates that depend on `fret-ui` but not on platform/render).
@@ -107,7 +155,7 @@ To keep the framework stable while allowing editor-grade components to scale, th
 - tree/inspector/table/command UI patterns,
 - optional specialized visualization (charts).
 
-Backend split direction (planned):
+Former backend split direction:
 
 - `fret-platform-native` (desktop), `fret-platform-web` (wasm) under the core repo.
 - `fret-render-wgpu` (wgpu/WebGPU) under the core repo.
@@ -116,7 +164,7 @@ Current workspace note:
 
 - Today the renderer implementation lives in `crates/fret-render-wgpu`, and `crates/fret-render` is a facade.
 
-See `docs/adr/0037-workspace-boundaries-and-components-repository.md`.
+See superseded ADR 0037 for history and ADR 0338 for the active target.
 
 ## Versioning Notes (Upstream References)
 
@@ -125,18 +173,31 @@ Winit and wgpu evolve quickly, and API changes can make it easy to read the “w
 - Prefer reading the exact versions used by this workspace (via `Cargo.lock`), or check out matching git tags upstream.
 - For convenience, see `docs/repo-ref.md` for pinned local reference checkouts under `repo-ref/`.
 
-## UI Runtime Model: Stable Identity + Invalidation
+## vNext UI Runtime Model: Identity, Lowering, and Code-Free Retention
 
 ### Why “retained semantics”
 
-Editor-grade applications are long-lived, complex, and stateful. Even with declarative authoring (ADR 0028), the runtime must
+Editor-grade applications are long-lived, complex, and stateful. Even with declarative authoring,
+the runtime must
 provide retained **semantics**:
 
 - stable widget identity (important for docking, drag state, selection),
 - predictable performance via incremental updates and caching,
 - easier cross-window coordination.
 
-Current status:
+vNext target:
+
+- `Entity<T>` is the only independently allocated, identity-bearing mutable state handle. A
+  renderable `Entity<V>` implements the `View` path; stateless values implement `RenderOnce`.
+- Both meet one direct `IntoElement` child contract. A View returns one root; multiple siblings use
+  an explicit fragment.
+- `Resource` names scoped ambient/shared state at App, Workspace, or Window scope and is not a second
+  Entity/Model doctrine.
+- Mounted and cached products retain code-free data and stable generational IDs. Patch-domain
+  handlers and other code live in owner/epoch registries; frame-local advanced elements are dropped
+  before a live-code safe point.
+
+Current 0.1 implementation evidence:
 
 - The runtime substrate is still a retained tree (`UiTree`) that owns layout/hit-test/paint state and invalidation.
 - Most new UI authoring is declarative: each frame builds an element tree (`AnyElement` via `ElementContext`) that is
@@ -144,7 +205,7 @@ Current status:
 - Some legacy/low-level surfaces may still be authored directly as retained widgets, but the long-term direction for
   ecosystem components is “declarative-first / declarative-only”.
 
-#### Move-only elements (important authoring constraint)
+#### Current 0.1 move-only elements
 
 `AnyElement` carries stable identity (`GlobalElementId`) used for cross-frame state reuse and mounting. As a result,
 `AnyElement` is intentionally **move-only** (not `Clone`): cloning an element value and inserting it into multiple
@@ -156,7 +217,7 @@ Reusable UI fragments should be expressed as builders/closures that **rebuild** 
 structures should use explicit identity (`cx.keyed(...)`, `cx.named(...)`, stable keys) rather than copying element
 values.
 
-### Proposed structure
+### Preserved retained mechanism structure
 
 - The UI is described as a tree with stable identity:
   - retained widgets: `NodeId`,
@@ -183,14 +244,19 @@ Fret’s UI runtime uses the rule “**layout writes bounds**”, and both hit-t
 
 Reference: `docs/adr/0005-retained-ui-tree.md`.
 
-## App Runtime: Globals, Models, and Commands
+## vNext Runtime: Entity, Resource, Extension, and Work
 
-- `App` owns global services and long-lived state (“models”), avoiding pervasive `Rc<RefCell<_>>`.
-- Model updates use borrow-friendly update/lease APIs so handlers can mutate both `&mut App` and `&mut T` safely.
-- Widgets enqueue side effects (redraw, window ops, timers) as data; the runner drains them centrally.
+- `fret-runtime` owns the concrete application container; `Entity<T>` provides typed strong/weak
+  identity and mutation through `UpdateCx<T>`.
+- App, Workspace, and Window are distinct generational Resource scopes with explicit resolution,
+  observation, override invalidation, schema/version metadata, and descendants-first teardown.
+- Extensions stage inert contribution graphs, validate before visibility, close and quiesce old
+  owners before an infallible snapshot swap, and restart after a destructive-boundary failure.
+- Tasks, Subscriptions, handlers, timers, effects, and completions carry owner/epoch origin; stale
+  ingress fails closed and patchable work cannot detach.
 - Commands/keymap are first-class and routed through focus scopes.
 
-References: `docs/adr/0001-app-effects.md`, `docs/adr/0031-app-owned-models-and-leasing-updates.md`, `docs/adr/0020-focus-and-command-routing.md`, `docs/adr/0021-keymap-file-format.md`, `docs/adr/0023-command-metadata-menus-and-palette.md`, `docs/adr/0034-timers-animation-and-redraw-scheduling.md`.
+References: ADRs 0334-0336 plus the amended mechanism ADRs 0001, 0020, 0021, 0023, and 0034.
 
 ## Docking: Multi-Window, Tear-Off, and Cross-Window Drag
 
@@ -209,15 +275,21 @@ References: `docs/adr/0013-docking-ops-and-persistence.md`, `docs/adr/0017-multi
 
 References: `docs/adr/0002-display-list.md`, `docs/adr/0009-renderer-ordering-and-batching.md`, `docs/adr/0030-shape-rendering-and-sdf-semantics.md`, `docs/adr/0006-text-system.md`, `docs/adr/0029-text-pipeline-and-atlas-strategy.md`.
 
-## Windowing & Surfaces
+## vNext Windowing, Targets, and Surfaces
 
-- Each OS window owns a presentable surface; multi-window is required for tear-off docking.
-- Platform backends are implementation details (`winit` now; web later) behind the `fret-platform-*` boundary.
-- The runner is responsible for window lifecycle, event translation, scheduling (timers/raf), and draining effects.
+- Each target host owns and retains its OS Window or Canvas; multi-window remains required for
+  tear-off docking.
+- A backend-neutral, generational `SurfaceTargetLease` grants target-thread raw-handle access while
+  the render driver owns the GPU surface and presentation token.
+- Target destruction or replacement waits for an exact renderer release acknowledgement. A bounded
+  timeout makes the target unavailable and requests native supervised restart or web full reload;
+  it never force-drops a target whose raw handle may still be in use.
+- The web host owns the adjacent DOM/ARIA accessibility mirror and browser focus/action ingress;
+  semantics production and action convergence remain host-neutral UI responsibilities.
 
-References: `docs/adr/0003-platform-boundary.md`, `docs/adr/0017-multi-window-display-and-dpi.md`, `docs/adr/0034-timers-animation-and-redraw-scheduling.md`.
+References: ADR 0338 and amended ADRs 0010, 0017, 0033, and 0034.
 
-## Resource Handles & Embedded Viewports
+## GPU Resource Handles & Embedded Viewports
 
 - UI code never touches `wgpu` types: it deals only in stable IDs/handles (`ImageId`, `FontId`, `RenderTargetId`, `TextBlobId`).
 - The renderer owns GPU resources and resolves handles.
@@ -248,7 +320,9 @@ References: `docs/adr/0006-text-system.md`, `docs/adr/0012-keyboard-ime-and-text
 
 - No hard dependency on a specific async runtime; background work communicates via messages/effects.
 - Default scheduling is event-driven (idle when nothing is dirty), with explicit continuous mode when requested.
-- Side effects are drained centrally in a bounded loop to keep multi-window behavior deterministic.
+- `Task` and `Subscription` are owner/epoch bound, support cancellation plus completion
+  acknowledgement, and reject late results after owner close or epoch change.
+- Code-free side effects are drained centrally in a bounded loop to keep multi-window behavior deterministic.
 
 References: `docs/adr/0001-app-effects.md`, `docs/adr/0008-threading-logging-errors.md`, `docs/adr/0184-execution-and-concurrency-surface-v1.md`, `docs/adr/0034-timers-animation-and-redraw-scheduling.md`.
 
@@ -258,15 +332,21 @@ References: `docs/adr/0001-app-effects.md`, `docs/adr/0008-threading-logging-err
 
 Reference: `docs/adr/0014-settings-and-configuration-files.md`.
 
-## Plugin & Component Boundaries
+## Extension and Component Boundaries
 
-- Plugins contribute UI-level integration points (panels/commands/menus); discovery/policy and editor-domain logic remain app-owned.
+- Extensions contribute scoped Resources, commands, handlers, menus, panels, and other typed
+  ExtensionPoints through an inert registrar with no mutable application or host escape hatch.
+- Component policy stays in headless/primitives/recipe owners. `fret-ui` owns mechanisms and the
+  one lowering contract, not design-system defaults.
 
-References: `docs/adr/0016-plugin-and-panel-boundaries.md`, `docs/adr/0037-workspace-boundaries-and-components-repository.md`.
+References: ADRs 0334, 0335, and 0338. ADRs 0016 and 0037 are historical superseded decisions.
 
 ## Next Reading
 
 - Roadmap and current status markers: `docs/roadmap.md`
 - Module-oriented ADR index: `docs/adr/README.md`
 - Pinned upstream references: `docs/repo-ref.md`
-- Current focus ADRs (decision gates): `docs/adr/0028-declarative-elements-and-element-state.md`, `docs/adr/0039-component-authoring-model-render-renderonce-and-intoelement.md`, `docs/adr/0038-engine-render-hook-and-submission-coordinator.md`, `docs/adr/0031-app-owned-models-and-leasing-updates.md`, `docs/adr/0034-timers-animation-and-redraw-scheduling.md`, `docs/adr/0036-observability-tracing-and-ui-inspector-hooks.md`, `docs/adr/0037-workspace-boundaries-and-components-repository.md`
+- Active vNext plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
+- Active vNext ADRs: `docs/adr/0334-public-authoring-and-element-lowering-v2.md` through
+  `docs/adr/0338-vnext-crate-topology-and-host-boundaries.md`
+- Preserved mechanism index: `docs/golden-architecture.md`

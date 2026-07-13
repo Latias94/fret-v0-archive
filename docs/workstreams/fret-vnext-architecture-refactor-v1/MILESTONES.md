@@ -1,0 +1,56 @@
+# Fret vNext Architecture Refactor v1 - Milestones
+
+Status: Active
+
+Last updated: 2026-07-13
+
+## M0 - Contract freeze (complete 2026-07-12)
+
+Units: U1.
+
+Exit when ADRs 0334-0338, current architecture truth, bidirectional supersession, plan
+supersession, pinned-reference evidence, and the downstream Rust coherence matrix agree.
+
+## M1 - Kernel ownership (in progress)
+
+Units: U2-U6.
+
+Exit when mechanism baselines are frozen and the runtime owns Entity identity, scoped Resources,
+transactional Extensions, owner/epoch classification, and quiescent Task/Subscription lifecycles.
+
+Current evidence: U2's role, topology, surface, mechanism, and live-code test suites pass after
+their deep-module split. The immutable legacy-surface and mechanism manifests still require the
+foundation SHA, and the formal native campaign still requires a clean committed tree and awake
+display before U3 can begin.
+
+## M2 - Authoring and retained execution
+
+Units: U7-U9, U25, U10.
+
+Exit when one concrete UI boundary and one authoring/lowering language are live, retained products
+are code-free and scan-free, public tooling produces trustworthy patch candidates, and a fake
+engine proves the runtime coordinator state machine.
+
+## M3 - Renderers, hosts, and live adapter
+
+Units: U12-U13, U11, U18-U19.
+
+Exit when backend-neutral target leases drive native and web hosts, wgpu stays in composition,
+normal FlatCompat use is closed, native Subsecond is isolated behind the coordinator, and web uses
+the deterministic full-reload contract.
+
+## M4 - Public composition and migration
+
+Units: U14-U15, U24, U16, U21-U22.
+
+Exit when the taught facade, headless/primitives/recipe owners, public defaults, and diagnostics are
+coherent; packaged cold-author and third-party Extension preflight pass; and every in-tree
+component, domain crate, app, scaffold, example, and current document is migrated.
+
+## M5 - Deletion and registry V1
+
+Units: U20, U23, U17.
+
+Exit when all old packages, APIs, feature forwarding, and allowances are deleted; one exact-version
+vNext release wave is consumed from crates.io; and the external-workbench plan explicitly owns the
+later real V1-to-V2 validation.

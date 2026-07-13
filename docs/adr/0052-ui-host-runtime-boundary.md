@@ -1,5 +1,18 @@
 # ADR 0052: UI Host Runtime Boundary (Embeddable Core vs Integrated App)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "superseded",
+  "superseded_by": [
+    "0338"
+  ]
+}
+-->
+
+vNext supersession note (2026-07-12): ADR 0338 replaces UiHost generic propagation with concrete
+runtime/UI ownership and backend-neutral target-host ports. The text below is historical context.
+
 
 ## Upstream references (non-normative)
 
@@ -9,7 +22,7 @@ Upstream sources:
 - Zed: https://github.com/zed-industries/zed
 
 See `docs/repo-ref.md` for the optional local snapshot policy and pinned SHAs.
-Status: Accepted (Prototype implemented; still iterating)
+Status: Superseded
 Scope: Workspace-level crate boundaries (`fret-ui`, `fret-app`, runner/platform)
 
 ## Context

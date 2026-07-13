@@ -10,9 +10,9 @@ This document is the **navigation layer** for the repository:
   - and the “closure checklist” to prevent late rewrites.
 
 If you are new, read `docs/README.md` first, then use this file as your always-open index.
-If you want the current high-level status of the action-first/view-runtime refactor before diving
-into subsystem detail, read
-`docs/workstreams/action-first-authoring-fearless-refactor-v1/POST_V1_ENDGAME_SUMMARY.md` first.
+For current cross-cutting execution state, open
+`docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json` and
+`docs/workstreams/fret-vnext-architecture-refactor-v1/TODO.md` first.
 
 ---
 
@@ -28,53 +28,58 @@ For each module, we consider it “closed enough to scale” when:
 
 ---
 
-## System Layering (What Depends On What)
+## vNext System Layering (Accepted Target, Not Yet Implemented)
 
 **Contracts (portable):**
 
-- `crates/fret-core` — IDs, geometry, events, scene ops, docking graph/ops/persistence shapes, semantics schema.
+- `crates/fret-core` - stable code-free IDs, geometry, input, window, scene, docking, and semantics
+  values.
+- `crates/fret-platform` - portable target and OS-service ports.
+- `crates/fret-render` - backend-neutral frame, resource, target-lease, capability, result, and
+  render-driver contracts.
 
-**Runtime boundary (portable host services):**
+**Concrete runtime and UI (portable):**
 
-- `crates/fret-runtime` — `UiHost`, `Effect`, `InputContext`, keymap/when, model store/registry types.
+- `crates/fret-runtime` - application lifecycle, Entity storage, scopes, Resources, Extensions,
+  owner/epoch registries, Tasks, Subscriptions, commands, and live-code coordination.
+- `crates/fret-ui` - View/RenderOnce lowering plus retained layout, input, focus, text, semantics,
+  paint, and cache mechanisms.
 
-**Default integrated runtime:**
+**Concrete renderer and target hosts:**
 
-- `crates/fret-app` — default `UiHost` implementation (`App`), models/effects/commands, settings loading.
+- `crates/fret-render-wgpu` - wgpu devices, surfaces, resources, submission, and presentation.
+- `crates/fret-host-winit` - native Window/event loop/services/AccessKit target host.
+- `crates/fret-host-web` - Canvas/DOM/RAF/IME/DOM-ARIA target host and deterministic reload.
+- `crates/fret-live-subsecond` - optional injected native patch-engine adapter.
 
-**UI substrate (mechanism-only):**
+**Policy and composition:**
 
-- `crates/fret-ui` — tree/layout/paint, routing/focus/capture, overlays substrate + placement solver, scroll/virtualization, text input.
+- `ecosystem/fret-ui-headless` - pure interaction state machines.
+- `ecosystem/fret-ui-primitives` - design-system-neutral interaction and composition policy.
+- recipe/domain crates - design-system and domain policy.
+- `ecosystem/fret` (published as `fret`) - sole taught composition root.
+- `crates/fretboard` - public scaffolding, diagnostics tooling, authoritative patch-manifest
+  production, and restart supervision.
 
-**Component layer (policy-heavy):**
+ADRs 0334-0338 own this target. Their initial implementation alignment is `Not implemented`.
 
-- `ecosystem/fret-ui-kit` — headless policies + composition helpers (action hooks, overlays policy, tokens/recipes infra).
-- `ecosystem/fret-ui-shadcn` — shadcn/ui v4-aligned component surface (recipes, variants, behaviors).
-- `ecosystem/fret-docking` — docking UI + interaction policy (B-route; policy outside runtime).
+## Current 0.1 Physical Layering (Migration Evidence)
 
-**Backends (not portable):**
+The current checkout still contains `fret-app`, `fret-ui-app`, `fret-platform-native`,
+`fret-platform-web`, `fret-runner-winit`, `fret-runner-web`, `fret-launch`, `fret-render-core`,
+`fret-framework`, `fret-bootstrap`, and `fret-ui-kit`. Existing module sections below describe those
+paths as runnable evidence and migration inputs only; they are not target owners.
 
-- `crates/fret-render` — wgpu renderer implementation for `fret-core::Scene`.
-- `crates/fret-platform` — portable platform I/O contracts (no `winit`).
-- `crates/fret-runner-winit` — winit glue (event mapping + AccessKit adapter).
-- `crates/fret-launch` — concrete desktop glue wiring winit + renderer + effect draining.
-
-**Ergonomics + demos:**
-
-- `crates/fret-ui-app` — convenience layer binding `fret-ui` to `fret-app::App` (integrated app ergonomics).
-- `apps/fret-examples` — end-to-end harness code.
-- `apps/fret-demo` — native harness shells.
-- `apps/fret-demo-web` — wasm harness shell.
-- `crates/fret-framework` — facade crate (re-exports).
-
-Hard rules: see `docs/dependency-policy.md` and ADR 0037.
+The retained algorithms, behavior suites, diagnostics, and performance evidence behind those paths
+remain valid unless a named vNext ADR changes the behavior. Hard dependency rules live in
+`docs/dependency-policy.md`; ADR 0037 is historical and ADR 0338 owns the target topology.
 
 ---
 
-## 2026 Architecture Convergence Contract
+## 2026 vNext Architecture Convergence Contract
 
 The active fearless-refactor target is
-`docs/plans/2026-06-30-001-refactor-ui-framework-architecture-plan.md`.
+`docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`.
 Use that plan as the implementation contract for convergence work, while ADRs remain the authority
 for hard-to-change behavior.
 
@@ -82,30 +87,33 @@ Target vocabulary:
 
 ```text
 App authors:
-  FretApp -> View -> AppUi -> LocalState/actions/data/effects -> notify
+  Entity<V: View> + RenderOnce -> ViewCx/ComponentCx -> IntoElement
+  UpdateCx -> Resource -> Extension/ExtensionPoint -> Task/Subscription
 
 Runtime maintainers:
-  ViewId -> ViewBoundary -> dirty frontier -> prepaint frame products
-  -> SceneFragment -> renderer plan reuse -> dirty GPU uploads
+  OwnerId + CodeEpoch -> code registries/frame leases -> code-free retained products
+  -> safe point/census -> backend-neutral frame -> injected render driver/target host
 ```
 
 Owner map for active convergence work:
 
 | Area | Owner layer | Contract anchor |
 | --- | --- | --- |
-| Default app authoring | `ecosystem/fret`, `crates/fretboard`, cookbook/examples | `docs/adr/0319-public-authoring-state-lanes-and-identity-contract-v1.md` |
-| Runtime mechanisms | `crates/fret-ui` | `docs/adr/0066-fret-ui-runtime-contract-surface.md` |
-| Dirty views / notify | `crates/fret-ui` internals, app facade call sites | `docs/adr/0165-dirty-views-and-notify-gpui-aligned.md` |
+| Public authoring and Entity/View identity | `fret-runtime`, `fret-ui`, taught `fret` facade | ADR 0334 |
+| Scoped state and global extension | `fret-runtime` | ADR 0335 |
+| Code ownership, work, safe points, retained data | `fret-runtime`, `fret-ui` | ADR 0336 |
+| Patch candidate and live-code transaction policy | public `fretboard`, `fret-runtime`, optional `fret-live-subsecond` | ADR 0337 |
+| Crate topology, render contract, target hosts | owning crates selected by `fret` composition | ADR 0338 |
 | Frame phases / boundary ownership | `crates/fret-ui` internals | `docs/adr/0327-frame-pipeline-v2-and-view-boundaries.md` |
-| Interaction policy | `ecosystem/fret-ui-headless`, `ecosystem/fret-ui-kit`, recipe crates | `docs/adr/0066-fret-ui-runtime-contract-surface.md` |
-| Scene chunks / renderer plan reuse | `crates/fret-core`, `crates/fret-render-core`, `crates/fret-render-wgpu` | `docs/adr/0327-frame-pipeline-v2-and-view-boundaries.md` plus renderer ADRs |
+| Interaction policy | `fret-ui-headless`, target `fret-ui-primitives`, recipe crates | amended ADR 0066 and ADR 0338 |
+| Scene chunks / renderer plan reuse | `fret-core`, target neutral `fret-render`, `fret-render-wgpu` | amended ADR 0327 plus renderer ADRs |
 | Text/glyph/cache budgets | `crates/fret-render-text`, `crates/fret-render-wgpu` | `docs/adr/0143-text-layout-cache-boundary-and-glyph-residency.md`, `docs/adr/0147-font-stack-bootstrap-and-textfontstackkey-v1.md` |
-| Consumption profiles | `ecosystem/fret`, `crates/fret-framework`, portable contract crates | `docs/crate-usage-guide.md`, `docs/repo-structure.md` |
+| Consumption profiles | taught `fret`, direct advanced owner crates, public `fretboard` | ADR 0338, `docs/crate-usage-guide.md`, `docs/repo-structure.md` |
 
 Breakage policy:
 
-- Breaking transitional or experimental public names is acceptable when the replacement aligns with
-  the owner map above.
+- Source compatibility with the old authoring/crate generation is not a goal; temporary independent
+  implementations exist only on the unpublished migration branch.
 - `crates/fret-ui` portability, backend independence, and mechanism-vs-policy ownership are not
   breakable without ADR updates.
 - Old retained, hash-keyed, flat-scene, or node-level compatibility paths need an explicit
@@ -114,7 +122,7 @@ Breakage policy:
 
 ---
 
-## Module Index
+## Current 0.1 Module Index and Preserved Evidence
 
 Each section below answers:
 
@@ -122,6 +130,10 @@ Each section below answers:
 - Which ADRs define the “hard-to-change” contracts?
 - Where to start reading code?
 - What must be validated before scaling?
+
+Unless a section explicitly says `vNext target`, its crate path and public type names describe the
+current 0.1 implementation. Read its tests and mechanism invariants as migration evidence, but use
+the vNext owner map above for new architecture decisions.
 
 ### `fret-core` (Portable Contracts)
 

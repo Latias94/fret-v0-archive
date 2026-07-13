@@ -1,6 +1,20 @@
 # ADR 0154: Ecosystem Crate Taxonomy (Glue vs Kit vs Primitives) and `fret-ui-kit` Split (v1)
 
-Status: Proposed
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "superseded",
+  "superseded_by": [
+    "0338"
+  ]
+}
+-->
+
+vNext supersession note (2026-07-12): ADR 0338 replaces this interim taxonomy with focused
+headless, primitives, recipe, diagnostics, host, and facade owners and deletes `fret-ui-kit`.
+The text below is historical context.
+
+Status: Superseded
 Scope: Workspace ergonomics and ecosystem boundaries (no kernel contract changes in v1)
 
 ## Context

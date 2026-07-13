@@ -13,13 +13,19 @@ pub const DEVTOOLS_GATE_STALE_COMMAND: &str = "cargo run -p fretboard-dev -- dia
 pub const DEVTOOLS_GATE_PIXELS_CHANGED_COMMAND: &str =
     "cargo run -p fretboard-dev -- diag run <script.json> --check-pixels-changed <test-id> --json";
 pub const DEVTOOLS_GATE_PERF_THRESHOLDS_COMMAND: &str = "cargo run -p fretboard-dev -- diag perf <script-or-suite> --repeat 7 --warmup-frames 5 --perf-threshold-agg p95 --max-top-total-us <us> --max-top-layout-us <us> --max-top-solve-us <us> --max-pointer-move-dispatch-us <us> --max-pointer-move-hit-test-us <us> --max-pointer-move-global-changes <count> --max-renderer-encode-scene-us <us> --max-renderer-upload-us <us> --max-renderer-record-passes-us <us> --max-renderer-encoder-finish-us <us> --max-renderer-prepare-text-us <us> --max-renderer-prepare-svg-us <us> --max-renderer-instance-bytes <bytes> --max-renderer-encode-scene-text-ops <ops> --json";
+pub const DEVTOOLS_GATE_RETAINED_PRESSURE_COMMAND: &str = "cargo run -p fretboard-dev -- diag stats <bundle> --warmup-frames <warmup-frames> --check-parent-pointer-would-repair-max <parent-repair-max> --check-gc-stale-liveness-offenders-max <stale-liveness-max> --check-retained-subtree-membership-scan-nodes-max <membership-scan-max> --json";
 pub const DEVTOOLS_GATE_RESOURCE_FOOTPRINT_THRESHOLDS_COMMAND: &str = "cargo run -p fretboard-dev -- diag repro <script-or-suite> --max-working-set-bytes <bytes> --max-peak-working-set-bytes <bytes> --max-cpu-avg-percent-total-cores <percent> --json --launch -- <app-command>";
 pub const DEVTOOLS_GATE_RESOURCE_FOOTPRINT_COMPARE_COMMAND: &str = "cargo run -p fretboard-dev -- diag compare <baseline-session> <candidate-session> --footprint --json";
 pub const DEVTOOLS_GATE_SCRIPT_TARGET_PROFILE_IDS_V1: &[&str] =
     &["stale-paint-scene", "pixels-changed"];
 pub const DEVTOOLS_GATE_PERF_THRESHOLD_PROFILE_ID_V1: &str = "perf-thresholds";
+pub const DEVTOOLS_GATE_RETAINED_PRESSURE_PROFILE_ID_V1: &str = "retained-pressure";
 pub const DEVTOOLS_GATE_RESOURCE_FOOTPRINT_THRESHOLD_PROFILE_ID_V1: &str =
     "resource-footprint-thresholds";
+pub const DEVTOOLS_GATE_RETAINED_PRESSURE_PARENT_REPAIR_NODES_MAX_V1: &str = "0";
+pub const DEVTOOLS_GATE_RETAINED_PRESSURE_STALE_LIVENESS_OFFENDERS_MAX_V1: &str = "0";
+pub const DEVTOOLS_GATE_RETAINED_PRESSURE_MEMBERSHIP_SCAN_NODES_MAX_V1: &str = "0";
+pub const DEVTOOLS_GATE_RETAINED_PRESSURE_WARMUP_FRAMES_MIN_V1: &str = "5";
 pub const DEVTOOLS_GATE_PERF_DOCKING_TARGET_V1: &str = "perf-docking-arbitration-steady";
 pub const DEVTOOLS_GATE_PERF_DOCKING_REPEAT_V1: &str = "1";
 pub const DEVTOOLS_GATE_PERF_DOCKING_WARMUP_FRAMES_V1: &str = "5";
@@ -235,6 +241,16 @@ pub const DEVTOOLS_GATE_PROFILES_V1: &[DevtoolsGateProfileV1] = &[
         ],
     },
     DevtoolsGateProfileV1 {
+        id: "retained-pressure",
+        label: "retained identity/liveness pressure",
+        command_line: DEVTOOLS_GATE_RETAINED_PRESSURE_COMMAND,
+        evidence_files: &["bundle.json", "frames.index.json"],
+        notes: &[
+            "requires zero parent repair, stale liveness offenders, and retained membership scans after warmup",
+            "use while migrating identity and current-frame liveness ownership",
+        ],
+    },
+    DevtoolsGateProfileV1 {
         id: "resource-footprint-thresholds",
         label: "resource footprint thresholds",
         command_line: DEVTOOLS_GATE_RESOURCE_FOOTPRINT_THRESHOLDS_COMMAND,
@@ -353,6 +369,63 @@ pub fn devtools_gate_perf_threshold_command(
     }
 }
 
+pub fn devtools_gate_retained_pressure_command(bundle_path: &str) -> DevtoolsGateCommandV1 {
+    let profile = DEVTOOLS_GATE_PROFILES_V1
+        .iter()
+        .find(|profile| profile.id == DEVTOOLS_GATE_RETAINED_PRESSURE_PROFILE_ID_V1)
+        .expect("retained pressure profile must exist");
+    let bundle_path = bundle_path.trim();
+    let rendered_bundle = shell_quote_arg_or_placeholder(bundle_path, "<bundle>");
+    let command_line = profile
+        .command_line
+        .replace("<bundle>", &rendered_bundle)
+        .replace(
+            "<warmup-frames>",
+            DEVTOOLS_GATE_RETAINED_PRESSURE_WARMUP_FRAMES_MIN_V1,
+        )
+        .replace(
+            "<parent-repair-max>",
+            DEVTOOLS_GATE_RETAINED_PRESSURE_PARENT_REPAIR_NODES_MAX_V1,
+        )
+        .replace(
+            "<stale-liveness-max>",
+            DEVTOOLS_GATE_RETAINED_PRESSURE_STALE_LIVENESS_OFFENDERS_MAX_V1,
+        )
+        .replace(
+            "<membership-scan-max>",
+            DEVTOOLS_GATE_RETAINED_PRESSURE_MEMBERSHIP_SCAN_NODES_MAX_V1,
+        );
+    let missing_inputs = if bundle_path.is_empty() {
+        vec!["bundle"]
+    } else {
+        Vec::new()
+    };
+    let diag_args = if missing_inputs.is_empty() {
+        vec![
+            "stats".to_string(),
+            bundle_path.to_string(),
+            "--warmup-frames".to_string(),
+            DEVTOOLS_GATE_RETAINED_PRESSURE_WARMUP_FRAMES_MIN_V1.to_string(),
+            "--check-parent-pointer-would-repair-max".to_string(),
+            DEVTOOLS_GATE_RETAINED_PRESSURE_PARENT_REPAIR_NODES_MAX_V1.to_string(),
+            "--check-gc-stale-liveness-offenders-max".to_string(),
+            DEVTOOLS_GATE_RETAINED_PRESSURE_STALE_LIVENESS_OFFENDERS_MAX_V1.to_string(),
+            "--check-retained-subtree-membership-scan-nodes-max".to_string(),
+            DEVTOOLS_GATE_RETAINED_PRESSURE_MEMBERSHIP_SCAN_NODES_MAX_V1.to_string(),
+            "--json".to_string(),
+        ]
+    } else {
+        Vec::new()
+    };
+    DevtoolsGateCommandV1 {
+        id: profile.id.to_string(),
+        label: profile.label.to_string(),
+        command_line,
+        diag_args,
+        missing_inputs,
+    }
+}
+
 pub fn devtools_gate_resource_footprint_threshold_command_line(
     input: DevtoolsGateResourceFootprintThresholdCommandInputV1<'_>,
 ) -> String {
@@ -404,8 +477,13 @@ pub fn devtools_gate_profile_lines(artifacts_root: &str) -> Vec<String> {
         format!("artifacts root: {artifacts_root}"),
     ];
     for profile in DEVTOOLS_GATE_PROFILES_V1 {
+        let command_line = if profile.id == DEVTOOLS_GATE_RETAINED_PRESSURE_PROFILE_ID_V1 {
+            devtools_gate_retained_pressure_command("").command_line
+        } else {
+            profile.command_line.to_string()
+        };
         lines.push(format!("gate profile: {}", profile.id));
-        lines.push(format!("{}: {}", profile.label, profile.command_line));
+        lines.push(format!("{}: {command_line}", profile.label));
         lines.push(format!(
             "{} evidence: {}",
             profile.label,
@@ -707,6 +785,7 @@ mod tests {
                 "stale-paint-scene",
                 "pixels-changed",
                 "perf-thresholds",
+                "retained-pressure",
                 "resource-footprint-thresholds",
                 "resource-footprint-compare",
             ]
@@ -730,6 +809,10 @@ mod tests {
         assert!(text.contains("check.pixels_changed.json"));
         assert!(text.contains("gate profile: perf-thresholds"));
         assert!(text.contains("check.perf_thresholds.json"));
+        assert!(text.contains("gate profile: retained-pressure"));
+        assert!(text.contains("--check-parent-pointer-would-repair-max"));
+        assert!(text.contains("--warmup-frames 5"));
+        assert!(text.contains("--check-parent-pointer-would-repair-max 0"));
         assert!(text.contains("gate profile: resource-footprint-thresholds"));
         assert!(text.contains("--max-working-set-bytes <bytes>"));
         assert!(text.contains("check.resource_footprint.json"));
@@ -1029,6 +1112,44 @@ mod tests {
                 .command_line
                 .contains("--repeat 1 --warmup-frames 5 --perf-threshold-agg max")
         );
+    }
+
+    #[test]
+    fn devtools_retained_pressure_profile_consumes_locked_threshold_constants() {
+        let command = devtools_gate_retained_pressure_command("target/fret diag/bundle.json");
+
+        assert!(command.is_runnable());
+        assert_eq!(command.id, DEVTOOLS_GATE_RETAINED_PRESSURE_PROFILE_ID_V1);
+        assert_eq!(
+            command.command_line,
+            format!(
+                "cargo run -p fretboard-dev -- diag stats 'target/fret diag/bundle.json' --warmup-frames {} --check-parent-pointer-would-repair-max {} --check-gc-stale-liveness-offenders-max {} --check-retained-subtree-membership-scan-nodes-max {} --json",
+                DEVTOOLS_GATE_RETAINED_PRESSURE_WARMUP_FRAMES_MIN_V1,
+                DEVTOOLS_GATE_RETAINED_PRESSURE_PARENT_REPAIR_NODES_MAX_V1,
+                DEVTOOLS_GATE_RETAINED_PRESSURE_STALE_LIVENESS_OFFENDERS_MAX_V1,
+                DEVTOOLS_GATE_RETAINED_PRESSURE_MEMBERSHIP_SCAN_NODES_MAX_V1,
+            )
+        );
+        assert_eq!(
+            command.diag_args,
+            vec![
+                "stats",
+                "target/fret diag/bundle.json",
+                "--warmup-frames",
+                DEVTOOLS_GATE_RETAINED_PRESSURE_WARMUP_FRAMES_MIN_V1,
+                "--check-parent-pointer-would-repair-max",
+                DEVTOOLS_GATE_RETAINED_PRESSURE_PARENT_REPAIR_NODES_MAX_V1,
+                "--check-gc-stale-liveness-offenders-max",
+                DEVTOOLS_GATE_RETAINED_PRESSURE_STALE_LIVENESS_OFFENDERS_MAX_V1,
+                "--check-retained-subtree-membership-scan-nodes-max",
+                DEVTOOLS_GATE_RETAINED_PRESSURE_MEMBERSHIP_SCAN_NODES_MAX_V1,
+                "--json",
+            ]
+        );
+
+        let missing = devtools_gate_retained_pressure_command("");
+        assert!(!missing.is_runnable());
+        assert_eq!(missing.missing_inputs, vec!["bundle"]);
     }
 
     #[test]

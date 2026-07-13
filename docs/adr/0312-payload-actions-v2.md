@@ -1,5 +1,18 @@
 # ADR 0312: Payload (Parameterized) Actions v2
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0336"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0336 preserves stable Action IDs but treats typed payloads
+as bounded owner/epoch carriers; only kernel data or bytes may cross epochs. This vNext amendment
+is not implemented yet.
+
 ## Upstream references (non-normative)
 
 This document references optional local checkouts under `repo-ref/` for convenience.

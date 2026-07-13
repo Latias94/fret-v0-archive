@@ -1,5 +1,18 @@
 # ADR 0165: Dirty Views + `notify` (GPUI-Aligned)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0334"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0334 preserves targeted dirty attribution and notification
+but replaces cache-root/Node public identity with Entity-backed View identity. This vNext amendment
+is not implemented yet.
+
 
 ## Upstream references (non-normative)
 

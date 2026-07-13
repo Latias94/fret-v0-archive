@@ -23,6 +23,19 @@ It complements (but does not replace) ADRs:
 - When an item is resolved, either delete it or move it into `docs/known-issues.md` (if it becomes a long-lived limitation).
 - Deep-dive gap/backlog notes live under `docs/archive/backlog/` to keep `docs/` entrypoints small.
 
+## P0 - Fret vNext architecture replacement
+
+- Active plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`.
+- Active execution state:
+  `docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json`,
+  `docs/workstreams/fret-vnext-architecture-refactor-v1/TODO.md`, and
+  `docs/workstreams/fret-vnext-architecture-refactor-v1/EVIDENCE_AND_GATES.md`.
+- Execute the 25 units in dependency order. U1 must freeze ADRs 0334-0338, prove downstream Rust
+  trait coherence, and remove contradictory active doctrine before runtime implementation starts.
+- Keep peripheral feature redesign deferred. Existing subsystem items below are inventory and
+  behavior evidence during migration, not permission to bypass the vNext plan or reopen closed
+  lanes.
+
 ## P0 - Workspace crate boundaries
 
 - Track render/web-runner/facade boundary refactors in:

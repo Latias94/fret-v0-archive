@@ -1,5 +1,19 @@
 # ADR 0031: App-Owned Models and Borrow-Friendly Updates (GPUI-Inspired)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "superseded",
+  "superseded_by": [
+    "0334",
+    "0335"
+  ]
+}
+-->
+
+vNext supersession note (2026-07-12): ADRs 0334 and 0335 replace Model ownership with Entity
+identity and scoped Resources. The text below remains historical design evidence.
+
 
 ## Upstream references (non-normative)
 
@@ -9,7 +23,7 @@ Upstream sources:
 - Zed: https://github.com/zed-industries/zed
 
 See `docs/repo-ref.md` for the optional local snapshot policy and pinned SHAs.
-Status: Accepted
+Status: Superseded
 
 ## Context
 

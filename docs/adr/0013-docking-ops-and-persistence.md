@@ -1,5 +1,18 @@
 # ADR 0013: Docking Operations, Stable Panel Identity, and Layout Persistence
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0335"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0335 preserves the code-free DockGraph and stable panel
+data while moving panel contributions to Extensions and separating Workspace/Window Resource
+scope. This vNext amendment is not implemented yet.
+
 Status: Accepted
 
 ## Context

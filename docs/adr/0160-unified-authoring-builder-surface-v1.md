@@ -1,5 +1,18 @@
 # ADR 0160: Unified Authoring Builder Surface (v1)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0334"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0334 preserves builder/refinement ergonomics but makes
+IntoElement the sole child conversion and removes terminal IntoUiElement-style authoring. This
+vNext amendment is not implemented yet.
+
 
 ## Upstream references (non-normative)
 

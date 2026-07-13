@@ -20,6 +20,24 @@ components repository.
 The Golden Path uses the shadcn-aligned default Component Surface, while other official surfaces
 and Domain UI Packages can mature independently.
 
+## vNext Contract Status
+
+Fret is executing a pre-release, source-breaking vNext architecture replacement. The accepted
+target is being frozen in ADRs 0334-0338; its implementation alignment starts as `Not implemented`
+and advances only when code and tests provide evidence.
+
+The taught vNext control plane is limited to `Entity`, `View`, `ViewCx`, `UpdateCx`, `RenderOnce`,
+`ComponentCx`, `IntoElement`, `Resource`, `Extension`, `ExtensionPoint`, `Task`, and
+`Subscription`. It replaces the current `AppUi`/`LocalState`/raw Model and Global, Plugin,
+`UiHost`-generic, app-driver, and aggregate-crate doctrines rather than wrapping them.
+
+- [vNext architecture plan](./docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md)
+- [active vNext execution lane](./docs/workstreams/fret-vnext-architecture-refactor-v1/DESIGN.md)
+- [strategy](./STRATEGY.md)
+
+Commands and examples below remain the runnable 0.1 migration baseline until their owning vNext
+unit lands. They are current implementation evidence, not the target public contract.
+
 ## What Fret looks like
 
 <table>
@@ -51,8 +69,8 @@ and Domain UI Packages can mature independently.
   docking, panels, tear-off windows, overlays, embedded viewports, and richer interaction models.
 - **GPU-first UI + embedded viewports**: treat GPU-backed surfaces as first-class UI citizens
   rather than special-case integrations.
-- **Declarative app authoring in Rust**: the Golden Path centers on `View`, `AppUi`,
-  `LocalState`, typed actions, and the default shadcn-aligned Component Surface.
+- **Declarative app authoring in Rust**: vNext centers on typed `Entity<V: View>`, stateless
+  `RenderOnce`, capability-specific contexts, and one direct `IntoElement` child contract.
 - **Mechanism/policy separation**: kernel/runtime crates stay policy-light; higher-level
   interaction defaults live in ecosystem crates.
 - **Diagnostics and perf tooling**: `fretboard diag` gives app authors a shipped diagnostics core,
@@ -76,18 +94,19 @@ Upstream/reference links live closer to the code that uses them:
 The goal is to provide a smooth, general-purpose application framework that scales from app UIs to editor-grade UI without owning editor product domains.
 
 That general-purpose direction is an explicit product hypothesis, not a completed maturity claim.
-From 2026-07-12 through 2026-10-10, Fret is freezing horizontal capability expansion while it
-closes the published release path and validates one separately maintained, independently
-versioned, crates.io-only workbench:
+Fret is freezing horizontal capability expansion while it completes the contract-first vNext
+replacement and publishes one coherent release wave. Packaged cold-consumer preflight happens
+before broad migration; formal registry V1-to-V2 validation happens afterward:
 
 - [Fret strategy](./STRATEGY.md)
+- [vNext architecture plan](./docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md)
 - [External workbench validation plan](./docs/plans/2026-07-12-001-refactor-external-workbench-validation-plan.md)
 
-Passing this gate will establish an external engineering-consumption loop; it will not by itself
-prove independent market adoption or production maturity. Until the fixed decision gate, the
-Experimental warning and the general-purpose target both remain in force.
+Passing these gates will establish an external engineering-consumption loop; it will not by itself
+prove independent market adoption or production maturity. The Experimental warning and the
+general-purpose target both remain in force.
 
-## Quick Start
+## Current 0.1 Quick Start (Migration Baseline)
 
 Need help setting up your toolchain or speeding up local builds? See [docs/setup.md](./docs/setup.md).
 
@@ -110,10 +129,10 @@ Use the onboarding ladder on purpose:
 - **Comparison**: `simple_todo_v2_target` only when you want to compare local-state/list ergonomics against the Golden Path
 - **Advanced**: gallery, interop, docking, renderer, and maintainer demos
 
-Keep the default app-authoring model intentionally small: start with `LocalState` for view-owned
-state, typed actions through `cx.actions()`, and the ladder above before dropping into richer
-selector/query or maintainer-only surfaces. See
-[docs/README.md](./docs/README.md#state-management-authoring-ergonomics) for the full surface map.
+For the runnable 0.1 implementation, start with `LocalState` for view-owned state, typed actions
+through `cx.actions()`, and the ladder above before dropping into richer selector/query or
+maintainer-only surfaces. These names are migration inputs, not vNext target doctrine. See
+[docs/README.md](./docs/README.md#state-management-target-and-migration-evidence) for the full surface map.
 
 ### 1) Run a lightweight cookbook example (recommended)
 
@@ -169,10 +188,11 @@ If you are new to it, start with the cookbook walkthrough:
 - [apps/fret-cookbook/README.md#diagnostics-optional](./apps/fret-cookbook/README.md#diagnostics-optional)
 - [docs/ui-diagnostics-and-scripted-tests.md](./docs/ui-diagnostics-and-scripted-tests.md)
 
-## Todo View Example
+## Current 0.1 Todo View Example
 
-This is the interface shape the Golden Path aims for: typed actions, `LocalState`, and
-the default shadcn-aligned Component Surface.
+This is the current runnable 0.1 interface shape: typed actions, `LocalState`, and the default
+shadcn-aligned Component Surface. It is retained here as a migration and behavior baseline until
+U22 replaces current examples with the implemented vNext surface.
 
 ```rust
 use fret::app::prelude::*;
@@ -235,9 +255,11 @@ Reference implementation:
 - Guide: [`docs/examples/todo-app-golden-path.md`](./docs/examples/todo-app-golden-path.md)
 - Example taxonomy: [`docs/examples/README.md`](./docs/examples/README.md)
 
-## Ecosystem Coverage (Incubating)
+## Current 0.1 Ecosystem Inventory (Incubating)
 
-Fret keeps stable boundaries in `crates/` and incubates faster-moving pieces in `ecosystem/`.
+This is the current workspace inventory, not the final vNext crate disposition. Fret keeps kernel
+mechanisms in `crates/` and incubates faster-moving pieces in `ecosystem/` while the migration is in
+progress.
 
 - Component and Policy Surfaces:
   - [`fret-ui-kit`](./ecosystem/fret-ui-kit)
@@ -261,15 +283,23 @@ Fret keeps stable boundaries in `crates/` and incubates faster-moving pieces in 
   - [`fret-icons-radix`](./ecosystem/fret-icons-radix)
   - [`fret-ui-assets`](./ecosystem/fret-ui-assets)
 
-## Stable Entry Points
+## Entry Points
 
-We intentionally keep the first-contact crate story small. Other crates in `ecosystem/` matter,
-but these are the names we treat as stable entry points for most users:
+The vNext target has one taught entry crate:
+
+- `fret`: ordinary authoring, defaults, one selected target host, and optional native-live
+  composition.
+
+Advanced consumers use direct owning crates; `fret-ui-shadcn` remains an official recipe surface,
+and the published `fretboard` owns public scaffolds, diagnostics, and live-code manifest production.
+
+The following list describes current 0.1 operational entry points only:
 
 - `fret`: desktop-first app facade and recommended starting point.
 - `fret-ui-shadcn`: default component surface (shadcn/ui-aligned recipes).
-- `fret-ui-kit`: component authoring glue and policy helpers.
-- `fret-framework`: advanced/manual assembly facade.
+- `fret-ui-kit`: migration-era component authoring glue and policy helpers; deleted by vNext after
+  its owners move to UI, headless, primitives, and recipe crates.
+- `fret-framework`: migration-era aggregate facade; deleted by vNext in favor of direct owners.
 - `fretboard`: templates, diagnostics, and native/web demo runner.
 
 ## References

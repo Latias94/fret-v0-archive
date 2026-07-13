@@ -1,7 +1,38 @@
 # Fret Docs — Start Here
 
-This repository is intentionally documentation-driven: the goal is to lock in “hard-to-change” editor-grade UI
-contracts early to avoid large rewrites later.
+This repository is documentation-driven. During the vNext refactor, every current document must
+distinguish the accepted target contract from the still-runnable 0.1 implementation. An accepted
+target is not an implementation claim; consult the alignment index before using an API or package.
+
+## vNext Contract First
+
+The ordinary public control-plane vocabulary is frozen to twelve nouns:
+
+- `Entity`, `View`, `ViewCx`, `UpdateCx`
+- `RenderOnce`, `ComponentCx`, `IntoElement`
+- `Resource`, `Extension`, `ExtensionPoint`
+- `Task`, `Subscription`
+
+`Entity` is the sole independently allocated dynamic value identity. `Resource` supplies scoped
+ambient/shared state. `Extension` installs an inert contribution graph through a transactional
+activation boundary. Stateful authoring uses `Entity<V: View>`; stateless authoring implements
+`RenderOnce`; both lower through one `IntoElement` child contract.
+
+These contracts are accepted but not yet implemented. Open these sources in order:
+
+1. [vNext architecture refactor plan](./plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md)
+2. [active execution lane](./workstreams/fret-vnext-architecture-refactor-v1/DESIGN.md)
+3. [ADRs 0334-0338](./adr/README.md#active-vnext-contract-owners)
+4. [implementation alignment](./adr/IMPLEMENTATION_ALIGNMENT.md)
+
+`Model`, `Global`, `LocalState`, `Plugin`, `AppUi`, `UiHost`, `UiAppDriver`, `FretApp`,
+`fret-ui-kit`, `fret-framework`, and `fret-launch` are not parallel vNext vocabulary or target
+owners. Their current code remains only until the migration and deletion units finish.
+
+## Current 0.1 Runnable Baseline
+
+The links and examples below describe the current checkout and remain useful as behavior probes and
+migration evidence. They must not be read as the target vNext API.
 
 New to the repo? Start with:
 
@@ -17,7 +48,7 @@ Default onboarding ladder:
 - **Comparison**: `simple_todo_v2_target` when you want to compare authoring density or local-state/list tradeoffs
 - **Advanced**: gallery, interop, docking, renderer, and maintainer harnesses
 
-Default app-author surface to keep in your head:
+Current 0.1 app-author surface (scheduled for replacement):
 
 - `use fret::app::prelude::*;`
 - `FretApp::new(...).window(...).view::<MyView>()?.run()`
@@ -26,14 +57,17 @@ Default app-author surface to keep in your head:
 - first-contact state/identity: `LocalState<T>` for view-owned state, and
   `ui::for_each_keyed(...)` / `ui::for_each_keyed_with_cx(...)` for dynamic collections
 
-## Active Validation Lane
+## Active Architecture Lane
 
-From 2026-07-12 through 2026-10-10, the active repository priority is release closure and one
-separately maintained, independently versioned, crates.io-only workbench. Horizontal crate,
-feature, component-family, and micro-ADR expansion is frozen except for release, consumer,
-regression, security, or hard contract evidence. Read [`STRATEGY.md`](../STRATEGY.md) and the
-[external workbench validation plan](./plans/2026-07-12-001-refactor-external-workbench-validation-plan.md)
-before opening or resuming a capability lane.
+The [vNext plan](./plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md) and
+[workstream](./workstreams/fret-vnext-architecture-refactor-v1/DESIGN.md) are the current ordering
+authority. They freeze one authoring/state/extension/live-code/host contract, migrate all in-tree
+consumers, delete the superseded generation, and produce one coherent vNext release wave.
+
+The [external workbench validation plan](./plans/2026-07-12-001-refactor-external-workbench-validation-plan.md)
+is an active follow-on. It begins from the coherent vNext V1 handoff; it does not preserve or
+re-publish the 0.1 surface. Feature breadth and peripheral ecosystem redesign remain frozen except
+for behavior-preserving migration required by vNext.
 
 ## Command conventions (docs)
 
@@ -71,15 +105,24 @@ Unless a document says otherwise:
 
 ## Sources of Truth
 
-- Product strategy and active 90-day validation gate: [`STRATEGY.md`](../STRATEGY.md) and
-  [the implementation plan](./plans/2026-07-12-001-refactor-external-workbench-validation-plan.md)
+- Current implementation authority: the
+  [vNext plan](./plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md), its
+  [execution lane](./workstreams/fret-vnext-architecture-refactor-v1/DESIGN.md), and
+  [ADRs 0334-0338](./adr/README.md#active-vnext-contract-owners)
+- Product strategy and ordering: [`STRATEGY.md`](../STRATEGY.md) and [docs/roadmap.md](./roadmap.md)
+- Honest contract/code state: [docs/adr/IMPLEMENTATION_ALIGNMENT.md](./adr/IMPLEMENTATION_ALIGNMENT.md)
+- Post-vNext external validation: the
+  [external workbench plan](./plans/2026-07-12-001-refactor-external-workbench-validation-plan.md)
 - Product and domain glossary: [`CONTEXT.md`](../CONTEXT.md)
 - Progress inventory: `docs/roadmap.md` and `docs/shadcn-declarative-progress.md` (subject to the
-  active strategy stop line)
+  vNext dependency graph and stop line)
 - Ecosystem surface maturity gates: [docs/ecosystem-surface-maturity.md](./ecosystem-surface-maturity.md)
 - Code editor app-author surface: [docs/code-editor.md](./code-editor.md)
-- Shadcn recipe focus + builder render closure (active maintenance lane for text-entry chrome and builder single-render discipline): `docs/workstreams/shadcn-recipe-focus-and-builder-render-closure-v1/DESIGN.md`, `docs/workstreams/shadcn-recipe-focus-and-builder-render-closure-v1/TODO.md`, and `docs/workstreams/shadcn-recipe-focus-and-builder-render-closure-v1/MILESTONES.md`
-- Portable shadow softness follow-on (active fidelity lane after preset/token closure): `docs/workstreams/shadow-portable-softness-fearless-refactor-v1/DESIGN.md`, `docs/workstreams/shadow-portable-softness-fearless-refactor-v1/TODO.md`, and `docs/workstreams/shadow-portable-softness-fearless-refactor-v1/MILESTONES.md`
+
+The remaining links in this section are a mechanism and workstream inventory. Labels preserved in
+those older artifacts do not override the vNext plan, current roadmap, or workstream catalog.
+- Historical shadcn recipe focus + builder render closure evidence: `docs/workstreams/shadcn-recipe-focus-and-builder-render-closure-v1/DESIGN.md`, `docs/workstreams/shadcn-recipe-focus-and-builder-render-closure-v1/TODO.md`, and `docs/workstreams/shadcn-recipe-focus-and-builder-render-closure-v1/MILESTONES.md`
+- Historical portable shadow softness evidence: `docs/workstreams/shadow-portable-softness-fearless-refactor-v1/DESIGN.md`, `docs/workstreams/shadow-portable-softness-fearless-refactor-v1/TODO.md`, and `docs/workstreams/shadow-portable-softness-fearless-refactor-v1/MILESTONES.md`
 - Action-first authoring + view runtime refactor (closed lane): `docs/workstreams/action-first-authoring-fearless-refactor-v1/DESIGN.md`
   - Closeout read: `docs/workstreams/action-first-authoring-fearless-refactor-v1/CLOSEOUT_AUDIT_2026-03-16.md`, `docs/workstreams/action-first-authoring-fearless-refactor-v1/POST_V1_ENDGAME_SUMMARY.md`
 - Post-v1 authoring density reduction (closed closeout lane): `docs/workstreams/authoring-density-reduction-fearless-refactor-v1/DESIGN.md`, `docs/workstreams/authoring-density-reduction-fearless-refactor-v1/TARGET_INTERFACE_STATE.md`, `docs/workstreams/authoring-density-reduction-fearless-refactor-v1/MILESTONES.md`, `docs/workstreams/authoring-density-reduction-fearless-refactor-v1/TODO.md`, `docs/workstreams/authoring-density-reduction-fearless-refactor-v1/CLOSEOUT_AUDIT_2026-03-16.md`, and the post-closeout Todo/scaffold interpretation addendum `docs/workstreams/authoring-density-reduction-fearless-refactor-v1/TODO_LADDER_AUDIT_2026-03-20.md`
@@ -91,7 +134,7 @@ Unless a document says otherwise:
 - App composition density follow-on (closeout / maintenance lane: M1 closed on a no-new-API verdict, M2 closed on grouped query invalidation, router excluded): `docs/workstreams/app-composition-density-follow-on-v1/DESIGN.md`, `docs/workstreams/app-composition-density-follow-on-v1/TARGET_INTERFACE_STATE.md`, `docs/workstreams/app-composition-density-follow-on-v1/MILESTONES.md`, and `docs/workstreams/app-composition-density-follow-on-v1/TODO.md`
 - Local-state architecture follow-on (closed decision lane; reopen only with fresh cross-surface evidence): `docs/workstreams/local-state-architecture-fearless-refactor-v1/DESIGN.md`, `docs/workstreams/local-state-architecture-fearless-refactor-v1/MILESTONES.md`, `docs/workstreams/local-state-architecture-fearless-refactor-v1/TODO.md`, and `docs/workstreams/local-state-architecture-fearless-refactor-v1/CLOSEOUT_AUDIT_2026-03-16.md`
 - Local-state facade boundary hardening (closed maintenance lane): `docs/workstreams/local-state-facade-boundary-hardening-v1/DESIGN.md`, `docs/workstreams/local-state-facade-boundary-hardening-v1/MILESTONES.md`, `docs/workstreams/local-state-facade-boundary-hardening-v1/TODO.md`, `docs/workstreams/local-state-facade-boundary-hardening-v1/SURFACE_INVENTORY_2026-03-16.md`, and `docs/workstreams/local-state-facade-boundary-hardening-v1/CLOSEOUT_AUDIT_2026-03-16.md`
-- Public authoring state lanes + identity contract (active pre-release lane for the LocalState-first blessed path, explicit raw-model naming, kernel/facade substrate convergence, and repo-wide example migration): `docs/workstreams/public-authoring-state-lanes-and-identity-fearless-refactor-v1/DESIGN.md`, `docs/workstreams/public-authoring-state-lanes-and-identity-fearless-refactor-v1/TODO.md`, `docs/workstreams/public-authoring-state-lanes-and-identity-fearless-refactor-v1/MILESTONES.md`, `docs/workstreams/public-authoring-state-lanes-and-identity-fearless-refactor-v1/MIGRATION_MATRIX.md`, and `docs/adr/0319-public-authoring-state-lanes-and-identity-contract-v1.md`
+- Historical 0.1 authoring-state lane (superseded by ADR 0334): `docs/workstreams/public-authoring-state-lanes-and-identity-fearless-refactor-v1/DESIGN.md`, `docs/workstreams/public-authoring-state-lanes-and-identity-fearless-refactor-v1/MIGRATION_MATRIX.md`, and `docs/adr/0319-public-authoring-state-lanes-and-identity-contract-v1.md`
 - Examples redesign (Flutter-like ladder + cookbook + labs + gates): `docs/workstreams/example-suite-fearless-refactor-v1/design.md`
 - Open source readiness (README + examples + defaults polish): [docs/workstreams/open-source-readiness-fearless-refactor-v1/DESIGN.md](./workstreams/open-source-readiness-fearless-refactor-v1/DESIGN.md)
 - Framework modularity (Bevy-like consumption profiles): `docs/workstreams/framework-modularity-fearless-refactor-v1/design.md`
@@ -156,17 +199,26 @@ Unless a document says otherwise:
 - Workstream notes (non-authoritative): `docs/workstreams/`
 - Historical planning docs: `docs/archive/`
 
-## Public crate surfaces (what to remember)
+## Target Public Crate Surfaces
 
-We intentionally keep the *user-facing* story to a small set of crate names:
-these are the only crate names we treat as stable entry points; internal crates may be renamed or reshuffled.
+ADR 0338 freezes these target ownership boundaries. Most are not implemented yet.
 
-- `fret`: desktop-first batteries-included app entry points (recommended).
-- `fret-ui-shadcn`: default component surface (shadcn/ui-aligned taxonomy + recipes).
-- `fret-ui-kit`: component authoring glue (policies + headless primitives + declarative helpers).
-- `fret-framework`: framework facade for advanced/manual assembly and integrations.
-- `fretboard`: public CLI for starter app scaffolds, project dev loops, project-facing diagnostics,
-  asset manifests, and project-local config helpers.
+- `fret`: the sole taught app-facing composition root; it selects defaults, one target host, and one
+  renderer backend.
+- `fretboard`: public scaffolding, development, diagnostics, and trusted patch-manifest tooling.
+- `fret-core`, `fret-platform`, `fret-runtime`, `fret-ui`, and `fret-render`: focused portable or
+  backend-neutral mechanism contracts for advanced consumers.
+- `fret-render-wgpu`: the concrete GPU renderer; `fret-host-winit` and `fret-host-web`: focused
+  target hosts that depend only on backend-neutral render contracts.
+- `fret-live-subsecond`: optional native `PatchEngine` adapter only; runtime retains transaction
+  policy and the host retains supervision.
+- `fret-ui-headless`, `fret-ui-primitives`, and focused recipe/domain crates: pure state,
+  design-system-neutral interaction, and policy/recipe owners respectively.
+- `fret-diag-runtime`: optional runtime diagnostics extracted from the old bootstrap aggregate.
+
+The target graph deletes `fret-ui-kit`, `fret-framework`, `fret-bootstrap`, `fret-launch`,
+`fret-app`, `fret-ui-app`, the old runners/platform implementations, and the old render facade/core
+split after all reverse dependencies reach zero. No tombstone or compatibility package is shipped.
 
 Repo maintainers use the non-published `fretboard-dev` package for repo-local templates, demo runners,
 maintainer-only diagnostics taxonomy, hotpatch, theme conversion, and other workspace-only flows.
@@ -180,35 +232,37 @@ CLI split note:
   - `docs/workstreams/fretboard-public-app-author-surface-v1/FINAL_STATUS.md`
   - `docs/workstreams/fretboard-public-diag-implementation-v1/README.md`
 
-Web/wasm runs through tooling (not through `fret`):
+Current 0.1 web/wasm runs through tooling; vNext moves ordinary target selection into `fret`:
 
 - public project-facing workflow: `cargo run -p fretboard -- dev web --manifest-path ./Cargo.toml --no-open`
 - repo demo-shell workflow: `cargo run -p fretboard-dev -- dev web --demo ui_gallery`
 
 ## Consumption profiles (modularity)
 
-Fret is designed to be consumed modularly. If you want a stable “pick only what you need” story, track:
+The vNext modularity contract is responsibility-based rather than feature-matrix-based:
 
-- Design: `docs/workstreams/framework-modularity-fearless-refactor-v1/design.md`
-- TODO: `docs/workstreams/framework-modularity-fearless-refactor-v1/todo.md`
-- Milestones: `docs/workstreams/framework-modularity-fearless-refactor-v1/milestones.md`
+- code-free values: `fret-core`
+- portable lifecycle and services: `fret-platform` + `fret-runtime`
+- backend-neutral UI and rendering: `fret-ui` + `fret-render`
+- concrete backend/target assembly: `fret-render-wgpu` + exactly one host
+- ordinary application composition: `fret`
 
-Portable profiles we treat as regression gates:
+The old `fret-framework` feature/re-export matrix is migration evidence, not a target profile.
+Portable, backend, host, and live-code exclusion are enforced as dependency gates during U2.
 
-- Contracts-only: `fret-core` (+ `fret-runtime`, `fret-platform`, `fret-render-core`)
-- UI substrate: `fret-ui`
-- Manual assembly facade (portable): `fret-framework` with `--no-default-features --features core,runtime,ui`
-- Backend-free app-authoring facade: `fret` with `--no-default-features --features app`
-  (`FretApp::new(...)` spec + `View` / `AppUi`, without native window/runner methods)
+## State Management: Target And Migration Evidence
 
-## State management (authoring ergonomics)
+vNext has one identity-bearing state primitive: `Entity<T>`. A stateful `View` stores identity-local
+state directly in `V`; independently owned children are explicit `Entity<ChildView>` handles.
+Ambient or shared state lives in App/Workspace/Window scoped `Resource` slots with stable
+`ResourceId`s. There is no parallel `Model`, `LocalState`, raw `Global`, or hidden hook-store
+doctrine.
 
-Fret’s kernel/runtime primitives are intentionally small (`Model<T>`, tracked invalidation,
-driver-boundary inbox draining), so the default app-authoring story lives in ecosystem crates and is
-now taught as `LocalState` + view runtime + typed actions.
+Everything below in this section records the current 0.1 implementation for migration and behavior
+comparison. It is not vNext authoring guidance.
 
 - Workstream: `docs/workstreams/state-management-v1/state-management-v1.md` and `docs/workstreams/state-management-v1/state-management-v1-todo.md`
-- Action-first authoring + view runtime (v1, available now):
+- Action-first authoring + view runtime (current 0.1, available as migration evidence):
   - Workstream: `docs/workstreams/action-first-authoring-fearless-refactor-v1/DESIGN.md`
   - Closeout read: `docs/workstreams/action-first-authoring-fearless-refactor-v1/CLOSEOUT_AUDIT_2026-03-16.md`, `docs/workstreams/action-first-authoring-fearless-refactor-v1/POST_V1_ENDGAME_SUMMARY.md`
   - ADRs: `docs/adr/0307-action-registry-and-typed-action-dispatch-v1.md`, `docs/adr/0308-view-authoring-runtime-and-hooks-v1.md`
@@ -250,15 +304,15 @@ now taught as `LocalState` + view runtime + typed actions.
   - Purpose: translate the O1 decision into a hardened public facade by classifying the explicit
     raw-model seam (`AppUiRawModelExt::raw_model::<T>()`), `LocalState::{model, clone_model}`,
     `LocalState::*_in(...)`, and helper-context bridge surfaces without changing the storage model.
-- Recommended building blocks:
+- Current 0.1 building blocks:
   - View runtime + hooks + typed unit actions (golden path): `ecosystem/fret` (`View`, `AppUi`, `fret::actions!`)
   - Derived state (selectors/computed): `ecosystem/fret-selector`
   - Async resources (loading/error/cache/invalidation): `ecosystem/fret-query`
-- Canonical startup/import reminder:
+- Current 0.1 startup/import reminder:
   - app-facing imports live under `use fret::app::prelude::*;`
   - default native startup uses `FretApp::new(...).window(...).view::<MyView>()?.run()`
 - Keyed row payloads (default when rows are view-owned): `fret::payload_actions!` + `ui::for_each_keyed(...)` + `.action_payload(...)`, with `cx.actions().local(&rows_state).payload_update_if::<A>(...)` as the default row write path.
-- Default entrypoints (recommended mental model):
+- Current 0.1 entrypoints:
   - `LocalState<T>` / `LocalState<Vec<_>>` - default for view-owned state, including starter keyed lists.
   - Keep one or two trivial locals inline; once a view owns several related `LocalState<T>` slots, prefer a small `*Locals` bundle with `new(cx)` and optional `bind_actions(&self, cx)`.
   - `cx.actions().locals_with((...)).on::<A>(|tx, (...)| ...)` - default transaction form inside that bundle for typed UI actions coordinating view-owned `LocalState<T>` slots.
@@ -279,25 +333,29 @@ now taught as `LocalState` + view runtime + typed actions.
 
 ## Recommended reading order (for a new contributor or AI agent)
 
-1. `docs/architecture.md` — what Fret is, what it is not, and how crates fit together.
+1. `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md` and
+   `docs/workstreams/fret-vnext-architecture-refactor-v1/DESIGN.md` — current target and execution order.
+2. `docs/adr/0334-*.md` through `docs/adr/0338-*.md`, plus
+   `docs/adr/IMPLEMENTATION_ALIGNMENT.md` — accepted target contracts and honest code state.
+3. `docs/architecture.md` — what Fret is, what it is not, and how crates fit together.
    - Repository layout (core vs ecosystem): `docs/repo-structure.md`
-2. `docs/golden-architecture.md` — module closure index (docs/ADRs/code/tests entry points).
-3. `docs/ui-closure-map.md` — closure-oriented UI subsystem map (overlays/transform/clip/a11y/docking).
-4. `docs/runtime-contract-matrix.md` — a compact map of the `fret-ui` runtime contract surface and references.
-5. `docs/roadmap.md` — priorities, decision gates, and milestones (what to do next, and what must be decided early).
-6. `docs/shadcn-declarative-progress.md` — shadcn/ui v4 parity and the declarative-only migration tracker.
-7. `docs/action-hooks.md` — how we keep `fret-ui` mechanism-only by moving interaction policy to components (ADR 0074).
-8. `docs/component-authoring-contracts.md` — the public APIs and “gotchas” component authors should rely on (living checklist).
-9. `docs/adr/README.md` — module-oriented ADR index (where to find the relevant contracts fast).
+4. `docs/golden-architecture.md` — module closure index (docs/ADRs/code/tests entry points).
+5. `docs/ui-closure-map.md` — closure-oriented UI subsystem map (overlays/transform/clip/a11y/docking).
+6. `docs/runtime-contract-matrix.md` — a compact map of target and current runtime contracts.
+7. `docs/roadmap.md` — priorities, decision gates, and milestones.
+8. `docs/shadcn-declarative-progress.md` — shadcn/ui v4 parity and the declarative-only migration tracker.
+9. `docs/action-hooks.md` — current mechanism evidence for moving interaction policy out of `fret-ui`.
+10. `docs/component-authoring-contracts.md` — current 0.1 component API evidence; check it against ADR 0334 before use.
+11. `docs/adr/README.md` — module-oriented ADR index (where to find the relevant contracts fast).
    - Tip: ADRs marked `Status: Proposed` are “decision gates” and should be treated as changeable until accepted.
-10. `docs/repo-ref.md` — pinned local reference sources (where to read upstream code without version drift).
-11. `docs/dependency-policy.md` — dependency and MSRV policy (how we keep contracts portable).
-12. `docs/todo-tracker.md` — review-driven TODO list (action items linked back to ADRs).
-13. `docs/workstreams/action-first-authoring-fearless-refactor-v1/POST_V1_ENDGAME_SUMMARY.md` — one-page status view for what is done, what is maintenance mode, what is still architectural, and what remains on the hard-delete track.
-14. `docs/workstreams/local-state-architecture-fearless-refactor-v1/DESIGN.md` and `docs/workstreams/local-state-architecture-fearless-refactor-v1/CLOSEOUT_AUDIT_2026-03-16.md` — use these when the question is no longer default-path sugar, but the long-term storage/ownership contract behind `LocalState<T>` and why v1 closes on the current model-backed contract.
-15. `docs/known-issues.md` — common diagnostics and current platform limitations.
-16. Archived MVP planning docs (historical): `docs/archive/mvp.md`, `docs/archive/mvp/active-plan.md`, `docs/archive/mvp-archive.md`
-17. ADR deep dives (pick by subsystem):
+12. `docs/repo-ref.md` — pinned local reference sources (where to read upstream code without version drift).
+13. `docs/dependency-policy.md` — dependency and MSRV policy (how we keep contracts portable).
+14. `docs/todo-tracker.md` — review-driven TODO list (action items linked back to ADRs).
+15. `docs/workstreams/action-first-authoring-fearless-refactor-v1/POST_V1_ENDGAME_SUMMARY.md` — historical 0.1 authoring evidence.
+16. `docs/workstreams/local-state-architecture-fearless-refactor-v1/DESIGN.md` and `docs/workstreams/local-state-architecture-fearless-refactor-v1/CLOSEOUT_AUDIT_2026-03-16.md` — historical evidence for the superseded `LocalState<T>` contract.
+17. `docs/known-issues.md` — common diagnostics and current platform limitations.
+18. Archived MVP planning docs (historical): `docs/archive/mvp.md`, `docs/archive/mvp/active-plan.md`, `docs/archive/mvp-archive.md`
+19. Historical/current-mechanism ADR deep dives (pick by subsystem and check supersession metadata):
    - UI execution model: `docs/adr/0028-declarative-elements-and-element-state.md`
    - Component authoring: `docs/adr/0039-component-authoring-model-render-renderonce-and-intoelement.md`
    - Ownership/data flow: `docs/adr/0031-app-owned-models-and-leasing-updates.md`
@@ -307,7 +365,10 @@ now taught as `LocalState` + view runtime + typed actions.
    - Text + SDF: `docs/adr/0029-text-pipeline-and-atlas-strategy.md`, `docs/adr/0030-shape-rendering-and-sdf-semantics.md`
    - Docking + multi-window: `docs/adr/0013-docking-ops-and-persistence.md`, `docs/adr/0017-multi-window-display-and-dpi.md`
 
-## Code Entry Points (After You Read The Docs)
+## Current 0.1 Code Entry Points (Migration Evidence)
+
+These paths are runnable characterization anchors. ADR 0338, not their current location, defines
+their target owner; U20-U23 remove the superseded owners after migration.
 
 - End-to-end demo wiring (effects → runner → render): [apps/fret-examples/src/components_gallery.rs](../apps/fret-examples/src/components_gallery.rs)
   - Run: `cargo run -p fretboard-dev -- dev native --bin components_gallery`

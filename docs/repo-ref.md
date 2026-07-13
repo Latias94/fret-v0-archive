@@ -60,7 +60,8 @@ As a baseline, the project tracks the following reference SHAs (local checkouts 
 - `repo-ref/ui` (shadcn/ui): `d07a7af8`
 - `repo-ref/vello`: `cc2dd70e`
 - `repo-ref/virtualizer`: `f9c72f7a`
-- `repo-ref/zed`: `717e1c0590`
+- `repo-ref/zed`: `65e1c5af258d4c80036467d583691f3f9ded0897` (captured 2026-07-12)
+- `repo-ref/dioxus`: `f717a8e184a522d078b70bb4b4d62a5f9a99ddfc` (captured 2026-07-12)
 - `repo-ref/makepad`: `b40b9af49`
 - `repo-ref/winit`: `da622006`
 
@@ -88,6 +89,12 @@ Core “GPUI-style declarative UI” and rendering references:
 
 - Element lifecycle / build-layout-paint-drop:
   - `repo-ref/zed/crates/gpui/src/element.rs`
+- Stateful View/Entity conversion and type-erased view lowering:
+  - `repo-ref/zed/crates/gpui/src/view.rs`
+- Application/global/entity ownership and context capabilities:
+  - `repo-ref/zed/crates/gpui/src/app.rs`
+- `IntoElement` derive expansion used by upstream `RenderOnce` components:
+  - `repo-ref/zed/crates/gpui_macros/src/derive_into_element.rs`
 - Element identity and cross-frame state access patterns:
   - `repo-ref/zed/crates/gpui/src/window.rs` (search `ElementId`, `GlobalElementId`, `with_element_state`)
 - Scene composition model (layers + primitives):
@@ -100,6 +107,22 @@ Core “GPUI-style declarative UI” and rendering references:
   - `repo-ref/zed/crates/gpui/src/platform/windows/events.rs` (search `handle_ime_composition`)
 - SDF/border/shadow + text quality shader helpers:
   - `repo-ref/zed/crates/gpui/src/platform/blade/shaders.wgsl`
+
+## Dioxus / Subsecond (Native Live Code)
+
+The vNext live-code contract uses Dioxus and Subsecond as constraint evidence, not as a kernel
+dependency or as proof of transactional rollback:
+
+- patch application and jump-table/image lifetime:
+  - `repo-ref/dioxus/packages/subsecond/subsecond/src/lib.rs`
+- developer-server payload vocabulary:
+  - `repo-ref/dioxus/packages/devtools-types/src/lib.rs`
+- public build/serve orchestration and runner behavior:
+  - `repo-ref/dioxus/packages/cli/src/serve/runner.rs`
+
+The recorded SHA is normative for vNext ADR research. In particular, Fret does not infer unload,
+rollback, awaitable wasm completion, artifact classification, or safe-point guarantees that this
+snapshot does not provide.
 
 ## egui (Immediate-mode frame/cache/repaint discipline)
 

@@ -1,5 +1,18 @@
 # ADR 0001: App Effects Queue
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0336"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0336 preserves explicit effects/completion queues but makes
+entries code-free, origin-tagged, and rejectable after owner or epoch closure. This vNext amendment
+is not implemented yet.
+
 
 ## Upstream references (non-normative)
 

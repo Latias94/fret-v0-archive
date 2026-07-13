@@ -6,6 +6,10 @@ artifact_contract: ce-unified-plan/v1
 artifact_readiness: implementation-ready
 product_contract_source: ce-plan-bootstrap
 execution: code
+artifact_role: historical
+superseded_by: docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md
+replacement: docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md
+status_note: "Historical docking implementation evidence; U21 rebases preserved DockSurface behavior onto Entity/Resource/Extension."
 ---
 
 # Docking Surface Architecture Refactor - Plan

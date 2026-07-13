@@ -1,6 +1,19 @@
 # ADR 0269: ModelStore v2 — Lease, Error, and Unwind Safety (v1)
 
-Status: Proposed
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "superseded",
+  "superseded_by": [
+    "0334"
+  ]
+}
+-->
+
+vNext supersession note (2026-07-12): ADR 0334 replaces ModelStore as a public state doctrine with
+Entity/update transactions. The safety analysis below remains historical evidence for U3/U8.
+
+Status: Superseded
 
 ## Context
 
@@ -103,4 +116,3 @@ debug output including model id, type names, and relevant source locations.
 - Tests:
   - `crates/fret-runtime/src/model/store.rs` (`update_unwind_does_not_poison_store_state`)
   - `crates/fret-runtime/src/model/store.rs` (`get_copied_returns_none_while_leased_in_non_strict_mode`)
-

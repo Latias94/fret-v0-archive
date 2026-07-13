@@ -23,16 +23,31 @@ def _run_checked(name: str, argv: list[str]) -> None:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--compare-ref",
+        help=(
+            "Git ref forwarded to comparison-controlled pre-release gates; required "
+            "unless --skip-pre-release is set"
+        ),
+    )
     parser.add_argument("--skip-pre-release", action="store_true")
     parser.add_argument("--skip-web-goldens", action="store_true")
     parser.add_argument("--with-icons", action="store_true")
     args = parser.parse_args(argv)
 
+    if not args.skip_pre_release and args.compare_ref is None:
+        parser.error("--compare-ref is required unless --skip-pre-release is set")
+
     repo_root = _repo_root()
     py = sys.executable
 
     if not args.skip_pre_release:
-        pre_release_args = [py, str(repo_root / "tools/pre_release.py")]
+        pre_release_args = [
+            py,
+            str(repo_root / "tools/pre_release.py"),
+            "--compare-ref",
+            args.compare_ref,
+        ]
         if not args.with_icons:
             pre_release_args.append("--skip-icons")
         _run_checked(

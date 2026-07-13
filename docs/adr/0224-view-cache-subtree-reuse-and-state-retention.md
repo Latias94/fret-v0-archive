@@ -1,5 +1,18 @@
 # ADR 0224: View Cache Subtree Reuse and Element State Retention
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0336"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0336 preserves subtree reuse outcomes but requires cached
+products and observations to be code-free, owner-attributed, and scan-free. This vNext amendment is
+not implemented yet.
+
 Status: Accepted
 
 ## Context

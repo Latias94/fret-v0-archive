@@ -1,0 +1,117 @@
+schema_version = 1
+kind = "fret-vnext-live-code-state-retention"
+baseline_commit = "2d35b5e84ca5b4a000ac45d8379b7f615797f42a"
+contract_adr = "docs/adr/0337-transactional-live-code-patching.md"
+ownership_adr = "docs/adr/0336-owned-runtime-code-and-code-free-retention.md"
+resource_adr = "docs/adr/0335-scoped-resources-and-transactional-extensions.md"
+current_runtime_status = "unproven"
+
+[[states]]
+id = "unsaved-domain-data"
+stable_identity = "ResourceId plus schema version and owning scope identity"
+successful_patch_outcome = "Restore only explicitly migratable Resource data into a newly constructed typed value in the new epoch."
+snapshot_carrier = "Kernel-owned versioned bytes or another sealed code-free Resource snapshot DTO"
+invalid_target_fallback = "Reject before Closing when migration support is absent; any post-Closing migration failure requests supervised restart and uses supervisor-owned recovery bytes when available."
+current_status = "not-implemented"
+future_test = "Patch an application with unsaved Resource data, prove old typed values are dropped before apply, and recover byte-identical domain data after first committed rerender."
+owner_unit = "U4/U10/U11"
+owner_adrs = ["0335", "0336", "0337"]
+
+[[states]]
+id = "controlled-drafts"
+stable_identity = "ResourceId plus draft schema version and logical document identity"
+successful_patch_outcome = "Restore draft text and edit metadata from a migratable Resource snapshot without retaining old closures, vtables, or drop glue."
+snapshot_carrier = "Kernel-owned versioned draft bytes"
+invalid_target_fallback = "Reject before Closing when the draft schema has no migrator; after Closing request supervised restart and retain only supervisor-owned recovery bytes."
+current_status = "not-implemented"
+future_test = "Patch while a controlled text draft differs from persisted data and verify the exact draft survives while stale typed payloads fail the census."
+owner_unit = "U4/U10/U11"
+owner_adrs = ["0335", "0336", "0337"]
+
+[[states]]
+id = "window-workspace-attachment"
+stable_identity = "Generational WindowId and WorkspaceId with a code-free attachment relation"
+successful_patch_outcome = "Preserve kernel-owned Window and Workspace identities and rebind each rebuilt View tree to the prior valid attachment."
+snapshot_carrier = "Code-free window-to-workspace attachment table"
+invalid_target_fallback = "Detach the Window from the missing Workspace and attach it to the deterministic application default; never bind a reused generation."
+current_status = "unproven"
+future_test = "Patch a two-window workspace, delete one stale attachment target during rebuild, and verify the valid relation survives while the stale relation takes the deterministic fallback."
+owner_unit = "U3/U10/U13"
+owner_adrs = ["0336", "0337", "0338"]
+
+[[states]]
+id = "focus"
+stable_identity = "WindowId plus stable keyed focus target identity"
+successful_patch_outcome = "Restore focus only when the rebuilt tree contains the same valid keyed target."
+snapshot_carrier = "Code-free keyed focus target record"
+invalid_target_fallback = "Focus the deterministic Window default target, or clear focus when no default is focusable."
+current_status = "unproven"
+future_test = "Patch with focus on a keyed control, then repeat after removing that control and verify keyed restoration followed by deterministic fallback."
+owner_unit = "U9/U10"
+owner_adrs = ["0336", "0337"]
+
+[[states]]
+id = "selection"
+stable_identity = "Stable keyed editor target plus code-free anchor and extent identifiers"
+successful_patch_outcome = "Restore selection only when the rebuilt target and both endpoints remain legal under the new document state."
+snapshot_carrier = "Code-free selection snapshot owned by a migratable Resource"
+invalid_target_fallback = "Clear the selection and place the caret according to the target's deterministic initial policy."
+current_status = "unproven"
+future_test = "Patch with a valid range and with a removed endpoint; verify exact restoration in the first case and clear/fallback behavior in the second."
+owner_unit = "U4/U9/U10"
+owner_adrs = ["0335", "0336", "0337"]
+
+[[states]]
+id = "scroll"
+stable_identity = "Stable keyed scroll target plus logical anchor or code-free offset"
+successful_patch_outcome = "Restore the logical anchor when available, otherwise restore a clamped offset for the same keyed target."
+snapshot_carrier = "Code-free keyed scroll snapshot"
+invalid_target_fallback = "Use the rebuilt target's initial scroll position; never transfer an offset to a different or reused target."
+current_status = "unproven"
+future_test = "Patch a keyed list at a non-zero position, then remove its anchor and verify anchor restoration or clamped initial fallback without stale-target reuse."
+owner_unit = "U9/U10"
+owner_adrs = ["0336", "0337"]
+
+[[states]]
+id = "overlay"
+stable_identity = "Resource-backed open-intent identity plus stable keyed anchor identity"
+successful_patch_outcome = "Close overlays by default; reopen only an explicitly Resource-backed intent whose anchor and policy remain valid after rebuild."
+snapshot_carrier = "Optional code-free Resource-backed open-intent record; never an overlay callback or retained element"
+invalid_target_fallback = "Remain closed."
+current_status = "not-implemented"
+future_test = "Patch with a transient overlay and a Resource-backed overlay intent; verify the transient overlay closes and only the valid intent may reopen."
+owner_unit = "U4/U9/U10"
+owner_adrs = ["0335", "0336", "0337"]
+
+[[states]]
+id = "hover"
+stable_identity = "none across CodeEpoch"
+successful_patch_outcome = "Reset hover and recompute it from new-epoch pointer routing."
+snapshot_carrier = "none"
+invalid_target_fallback = "Reset to not-hovered."
+current_status = "unproven"
+future_test = "Patch while a control is hovered and verify no hover bit or callback crosses epochs before the next pointer-routing pass recomputes state."
+owner_unit = "U9/U10"
+owner_adrs = ["0336", "0337"]
+
+[[states]]
+id = "press"
+stable_identity = "none across CodeEpoch"
+successful_patch_outcome = "Cancel active press and pointer-capture interaction state during Closing."
+snapshot_carrier = "none"
+invalid_target_fallback = "Reset to not-pressed and release capture through the kernel-owned host protocol."
+current_status = "unproven"
+future_test = "Patch during an active press/capture and verify release/cancel occurs before apply with no synthetic activation in the new epoch."
+owner_unit = "U9/U10/U13"
+owner_adrs = ["0336", "0337", "0338"]
+
+[[states]]
+id = "animation"
+stable_identity = "none across CodeEpoch"
+successful_patch_outcome = "Cancel old animation work and start new-epoch animations from their rebuilt initial state."
+snapshot_carrier = "none"
+invalid_target_fallback = "Reset to the new animation's initial value; do not reuse old futures, callbacks, elapsed state, or frame requests."
+current_status = "unproven"
+future_test = "Patch during an animation and prove cancellation acknowledgement, old-epoch census zero, and restart from the new initial state after rebuild."
+owner_unit = "U6/U9/U10"
+owner_adrs = ["0336", "0337"]

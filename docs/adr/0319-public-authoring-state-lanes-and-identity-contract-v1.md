@@ -1,6 +1,20 @@
 # ADR 0319: Public Authoring State Lanes and Identity Contract (v1)
 
-Status: Accepted
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "superseded",
+  "superseded_by": [
+    "0334",
+    "0335"
+  ]
+}
+-->
+
+vNext supersession note (2026-07-12): ADRs 0334 and 0335 replace the multi-lane AppUi/Model/Global
+surface with Entity/View plus scoped Resource/Extension contracts. The text below is historical.
+
+Status: Superseded
 
 ## Context
 

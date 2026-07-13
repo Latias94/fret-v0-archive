@@ -190,6 +190,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
                         scene_chunks: &state.scene_chunks,
                         tick_id: self.tick_id,
                         frame_id: &mut self.frame_id,
+                        committed_frame_probe: &mut self.committed_frame_probe,
                         scale_factor,
                         clear_color: self.config.clear_color,
                         engine_command_buffers,

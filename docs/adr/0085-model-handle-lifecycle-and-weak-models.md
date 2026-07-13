@@ -1,5 +1,18 @@
 # ADR 0085: Model Handle Lifecycle (Strong/Weak) and Automatic Store Cleanup
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "superseded",
+  "superseded_by": [
+    "0334"
+  ]
+}
+-->
+
+vNext supersession note (2026-07-12): ADR 0334 carries strong/weak/last-owner semantics into the
+sole Entity identity contract. The Model-specific text below is historical context.
+
 
 ## Upstream references (non-normative)
 
@@ -9,7 +22,7 @@ Upstream sources:
 - Zed: https://github.com/zed-industries/zed
 
 See `docs/repo-ref.md` for the optional local snapshot policy and pinned SHAs.
-Status: Accepted
+Status: Superseded
 
 ## Context
 

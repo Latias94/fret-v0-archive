@@ -1,5 +1,18 @@
 # ADR 0005: Retained UI Tree, Layout Bounds, and Input Routing
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0336"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0336 preserves retained layout, hit-test, focus, and input
+mechanisms while prohibiting retained user code and typed patch-domain state. This vNext amendment
+is not implemented yet.
+
 Status: Accepted
 
 ## Context
@@ -58,4 +71,3 @@ Propagation:
 - Explicit z-order policy and hit-test override hooks.
 - Keyboard focus traversal rules (tab-order, focus groups).
 - Partial layout/paint caching and dirty-region optimizations.
-

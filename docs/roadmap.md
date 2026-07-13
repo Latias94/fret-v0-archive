@@ -1,18 +1,25 @@
 # Fret Roadmap (Draft)
 
-## Active Priority: External Validation
+## Active Priority: Fret vNext Architecture Refactor
 
-From 2026-07-12 through 2026-10-10, [`STRATEGY.md`](../STRATEGY.md) and the
-[external workbench validation plan](./plans/2026-07-12-001-refactor-external-workbench-validation-plan.md)
-control prioritization. The repository is closing its published release path, validating every
-public scaffold against crates.io, and maintaining one realistic workbench outside the monorepo
-before adding horizontal framework breadth.
+Explicit project direction on 2026-07-12 authorizes the
+[vNext architecture refactor plan](./plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md)
+and its [active execution lane](./workstreams/fret-vnext-architecture-refactor-v1/DESIGN.md) as the
+current ordering authority. The repository will freeze one authoring/state/extension/live-code/host
+contract, implement it in dependency order, migrate all in-tree consumers, delete the superseded
+generation, and publish one coherent vNext release wave before formal external V1-to-V2 validation.
 
-New crates, broad features, component families, and micro-ADRs are frozen unless release,
-consumer, regression, security, or hard-contract evidence requires them. The capability lists and
-workstream links below remain useful inventory, but they are not authorization to resume or start
-a lane during this window. Accepted ADRs remain contract authority; this priority changes work
-ordering, not the runtime contract by itself.
+The [external workbench validation plan](./plans/2026-07-12-001-refactor-external-workbench-validation-plan.md)
+remains authoritative for registry independence, the later real V1-to-V2 upgrade, platform and
+performance evidence, evaluator governance, and the final positioning decision. Its first formal
+consumer version is now the coherent vNext V1 produced by this refactor.
+
+Peripheral feature breadth, component-family expansion, and Plot/chart/Material/AI/node/editor
+redesign remain frozen except for the compile and behavior-preserving migration required by vNext.
+The capability lists and older workstream links below remain inventory and historical evidence;
+they are not authorization to reopen closed lanes or bypass the vNext unit dependency graph.
+Accepted ADRs remain hard-contract authority, and target ADRs must state honestly when their code is
+not implemented yet.
 
 ## Upstream references (non-normative)
 

@@ -1,0 +1,14 @@
+[workspace]
+members = [
+    "contract",
+    "downstream",
+]
+exclude = [
+    "cases/multiple_roots",
+    "cases/overlap",
+]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.92"

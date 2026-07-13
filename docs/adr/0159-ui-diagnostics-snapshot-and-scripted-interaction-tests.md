@@ -13,6 +13,19 @@ See `docs/repo-ref.md` for the optional local snapshot policy and pinned SHAs.
 
 # ADR 0159: UI Diagnostics Snapshot + Scripted Interaction Tests (GPUI Inspector-Aligned)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0336"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0336 keeps diagnostics code-free and adds owner, epoch,
+carrier census, lease, scope, Extension phase, deadline, and recovery attribution. This vNext
+amendment is not implemented yet.
+
 Status: Proposed
 
 Scope: debug/observability and test tooling surfaces spanning `crates/fret-ui` (mechanism hooks),

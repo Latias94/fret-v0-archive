@@ -1,5 +1,18 @@
 # ADR 0106: Ecosystem Bootstrap, UI-Assets Convenience Layer, and Dev Tools
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0338"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0338 extracts bootstrap services/defaults into Extensions
+and focused crates composed by `fret`, then deletes the bootstrap aggregate. This vNext amendment is
+not implemented yet.
+
 Status: Accepted
 
 Status note (2026-04-09): the CLI product surface described here is partially superseded by

@@ -1,5 +1,18 @@
 # ADR 0330: Retained Runtime Internal and Compat Surface
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0338"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0338 preserves the retained engine as an internal mechanism
+while relocating package ownership; ADRs 0334 and 0336 govern its public escape hatches and
+code-free products. This vNext amendment is not implemented yet.
+
 Status: Accepted
 
 ## Context

@@ -1,5 +1,18 @@
 # ADR 0037: Workspace Boundaries and External Components Repository (`fret-components`)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "superseded",
+  "superseded_by": [
+    "0338"
+  ]
+}
+-->
+
+vNext supersession note (2026-07-12): ADR 0338 replaces this repository/crate topology. The text
+below remains historical context and does not define current package ownership.
+
 
 ## Upstream references (non-normative)
 
@@ -11,7 +24,7 @@ Upstream sources:
 - Zed: https://github.com/zed-industries/zed
 
 See `docs/repo-ref.md` for the optional local snapshot policy and pinned SHAs.
-Status: Accepted
+Status: Superseded
 
 ## Context
 

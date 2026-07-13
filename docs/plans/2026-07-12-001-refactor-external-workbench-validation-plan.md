@@ -7,6 +7,11 @@ artifact_readiness: implementation-ready
 product_contract_source: ce-plan-bootstrap
 execution: code
 deepened: 2026-07-12
+artifact_role: active-follow-on
+partially_superseded_by: docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md
+activation_prerequisite: "docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md#U17"
+baseline_source: "docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md#U17"
+superseded_contracts: "R14,R15,R16,KTD4,KTD5"
 ---
 
 # External Workbench Validation - Plan
@@ -17,11 +22,11 @@ deepened: 2026-07-12
 
 | Field | Value |
 | --- | --- |
-| Objective | By 2026-10-10, either prove or falsify that Fret's published crates can support an independently versioned, realistic native/web workbench without monorepo-only dependencies or ordinary-path framework seams, or enter the one qualifying extension whose terminal decision is due by 2026-11-09. |
-| Authority | User direction; `STRATEGY.md`; repository `AGENTS.md`; Accepted ADRs 0039, 0066, 0109, 0308, 0319, 0327, and 0328; `docs/plans/2026-06-30-001-refactor-ui-framework-architecture-plan.md`; `docs/plans/2026-07-09-002-refactor-gpui-ergonomics-boundary-plan.md`; current release and diagnostics contracts. |
+| Objective | Starting from the coherent registry-only vNext V1 handed off by U17, prove or falsify that Fret supports an independently versioned realistic native/web workbench, a real V1-to-V2 upgrade, and its claimed platform/performance envelope. |
+| Authority | User direction; `STRATEGY.md`; repository `AGENTS.md`; ADRs 0334-0338; the vNext plan's U17 immutable V1 handoff; current release and diagnostics contracts. |
 | Execution profile | Deep, release-first, evidence-gated refactor with horizontal capability expansion frozen. Delete obsolete public aliases and shallow facades when replacement evidence exists; preserve advanced seams when they remain explicit and tested. |
-| Stop conditions | Stop and revise this plan before rewriting `UiTree`, changing frame-stage ordering, moving policy into `fret-ui`, adding a broad GPUI-style root, weakening registry-only constraints, or changing public positioning before the final decision gate. |
-| Tail ownership | This plan owns release closure, public scaffold verification, the external consumer, consumer-driven API corrections, governance gates, platform/performance evidence, a real cross-version upgrade, and the final positioning decision. |
+| Stop conditions | Do not activate formal V1 evidence before U17 provides one coherent exact-version vNext release wave. Stop before weakening registry-only independence, changing accepted vNext hard contracts without their owning ADR, or changing public positioning before the final decision gate. |
+| Tail ownership | After U17, this plan owns the independent consumer, real V1-to-V2 upgrade, consumer-driven corrections, governance, full platform/performance evidence, and final positioning decision. vNext architecture implementation remains owned by the replacement plan. |
 
 ---
 
@@ -29,23 +34,50 @@ deepened: 2026-07-12
 
 ### Summary
 
-Freeze horizontal framework expansion and close the path from published Fret crates to one realistic workbench in a separate repository.
-Use that consumer's release, authoring, upgrade, platform, and performance evidence to decide whether Fret continues as a general-purpose framework or narrows the claims that failed, up to and including an internal GPU UI research platform when the public framework loop itself fails.
+Start from the coherent vNext V1 produced by U17 and close the path from its published crates to one
+realistic workbench in a separate repository. Use that consumer's authoring, real V1-to-V2 upgrade,
+platform, and performance evidence to decide whether Fret continues as a general-purpose framework
+or narrows the claims that failed. Packaging preflight and initial vNext release closure belong to
+the replacement plan; this follow-on must not validate or preserve the 0.1 generation it deletes.
+
+### vNext Rebase Boundary
+
+The vNext architecture plan owns release closure, packaged cold-author/Extension preflight, public
+scaffold validation, the exact-version `0.2.x` V1 publication, and the immutable U17 handoff.
+Those are activation prerequisites here, not work this follow-on repeats.
+
+The pre-U17 release units retained below document the evidence shape that U17 must hand over. They
+are intake/audit checklists only after this rebase. Active external execution starts from the
+independent repository against that immutable registry V1 and owns:
+
+- a connected workbench and cold evaluator evidence;
+- consumer friction and ADR governance against the frozen vNext contracts;
+- one real registry V1-to-V2 upgrade;
+- the full platform and performance matrix;
+- evaluator independence and the final positioning decision.
+
+Any reference below to 0.1 authoring, old aggregate crates, or publishing the initial validation V1
+is historical input superseded by ADRs 0334-0338 and vNext U17.
 
 ### Problem Frame
 
 Fret has substantive GPU, text, overlay, docking, native/web, diagnostics, and frame/cache mechanisms, and the prior GPUI ergonomics boundary plan's U9 proved the in-repo `WorkspaceApp` path through real behavior suites.
 That evidence does not prove that an application outside the monorepo can resolve the published graph, use the documented authoring path, survive an upgrade, or run across the platforms Fret claims to support.
 
-The current release graph contains 54 crates and seven internal dependency errors.
-Public scaffolds emit versioned dependencies but compile coverage still uses repo-local path mode, the top-level `fret 0.1.0` docs.rs build failed, and current usage documents mix released and HEAD-only instructions.
-Continuing to add crates, component breadth, and micro-ADRs before closing this loop would increase maintenance surface without answering the product question.
+At this plan's pre-vNext origin, the 0.1 release graph contained 54 crates and seven internal
+dependency errors. Public scaffolds emitted versioned dependencies while compile coverage still
+used repo-local path mode, the top-level `fret 0.1.0` docs.rs build had failed, and usage documents
+mixed released and HEAD-only instructions. Those facts are historical provenance, not the
+activation baseline. U17 must hand this follow-on a zero-defect coherent vNext V1 graph; intake
+fails rather than normalizing any inherited closure defect.
 
 ### Actors
 
-- A1. Fret maintainer - closes the public release graph, responds to consumer friction, and owns the final decision evidence.
+- A1. Fret maintainer - verifies the U17 handoff, responds to consumer friction through vNext
+  owners, prepares any evidence-driven V2, and owns the final decision evidence.
 - A2. Workbench maintainer - develops and upgrades the separate consumer using only public artifacts and records ordinary app-author experience.
-- A3. Release operator - publishes ordered crate waves and verifies registry/docs.rs state without relying on workspace path resolution.
+- A3. Release operator - verifies immutable U17 registry/docs.rs state and publishes only the later
+  evidence-driven V2 waves owned by this follow-on.
 - A4. Cold framework evaluator - has not contributed to Fret or the workbench implementation, and uses only released artifacts and public documentation to run, change, and upgrade the consumer.
 
 ### Requirements
@@ -53,9 +85,14 @@ Continuing to add crates, component breadth, and micro-ADRs before closing this 
 **Stop line and release truth**
 
 - R1. New crates, broad features, component families, and micro-ADRs remain frozen unless they are required by release closure, the external workbench, a regression or security fix, or a hard cross-crate contract; every exception names the blocked requirement or acceptance example, proves the existing public surface is insufficient, proposes the smallest public change, and defines its close/remove condition.
-- R2. The release-scope checker reports zero internal dependency issues and zero version-line issues for every supported feature reachable from a published manifest.
-- R3. A coherent post-`0.1.0` release is published in dependency order, and every taught entry crate plus every crate used by the workbench has a successful docs.rs build or an explicitly fixed upstream docs.rs infrastructure incident.
-- R4. Release documentation distinguishes historical `0.1.0` evidence, current HEAD state, and current registry state without presenting dated counts as live truth.
+- R2. The U17 handoff proves zero internal dependency/version-line issues for the exact vNext V1
+  wave and every supported feature reachable from its published manifests; intake independently
+  verifies that immutable evidence before consumer work.
+- R3. One coherent exact-version `0.2.x` V1 is already registry-visible through U17, and every taught
+  or workbench-required crate has a successful docs.rs build or a specifically classified upstream
+  infrastructure incident.
+- R4. Release documentation distinguishes historical `0.1.0`, immutable vNext V1, current HEAD,
+  and later V2 state without presenting dated counts as live truth.
 
 **Public scaffolds and independent consumption**
 
@@ -74,9 +111,16 @@ Continuing to add crates, component breadth, and micro-ADRs before closing this 
 **Consumer-driven convergence**
 
 - R13. A friction ledger records each framework workaround with the user task, public surface attempted, raw seam reached, owner layer, changed call sites, and disposition.
-- R14. The ordinary app language remains `View -> AppUi -> Ui`, and reusable components teach `IntoUiElement`/`into_element_in`; `Render`/`RenderOnce` remain advanced-public unless a versioned ADR migration formally supersedes that contract.
-- R15. `AppUi` and reusable component capabilities expose only the methods required by ordinary helpers; one workbench or public-surface reproduction may tighten those app/component facades, while a `fret-ui` mechanism change still requires the same gap in two independent public entry paths and proof that it cannot be solved above the mechanism layer.
-- R16. A crate is merged, split, or removed only when release closure or consumer evidence shows that it lacks an independent version contract, target-isolation role, or second real consumer; single-consumer status or line count alone is insufficient.
+- R14. The V1 ordinary language is the twelve-noun control plane frozen by ADR 0334; the workbench
+  measures that surface and may propose a V2 correction, but cannot restore `AppUi`,
+  `IntoUiElement`, host generics, or another parallel teaching path.
+- R15. Consumer friction is fixed through the owning vNext boundary: authoring in ADR 0334,
+  Resource/Extension lifecycle in ADR 0335, code lifetime in ADRs 0336-0337, and package/host
+  ownership in ADR 0338. A correction that changes one of those contracts requires its ADR and a
+  versioned V2 migration, not a consumer-local compatibility facade.
+- R16. The U17 package disposition and exact-version V1 graph are the baseline. This follow-on may
+  recommend a V2 merge/split only from external evidence and must preserve target isolation and one
+  owner per hard contract; it cannot republish a deleted 0.1 crate as a wrapper.
 
 **Governance, upgrade, and runtime evidence**
 
@@ -90,7 +134,8 @@ Continuing to add crates, component breadth, and micro-ADRs before closing this 
 
 ### Key Flows
 
-- F1. Release closure - A1 resolves every release-scope edge and runs the packaged shadow-consumer/public-browser preflight, A3 publishes ordered waves, then registry and docs.rs checks establish the version available to consumers.
+- F1. V1 intake - A1 and A3 independently verify U17's immutable release graph, packaged
+  preflight, registry visibility, and docs.rs evidence without modifying or republishing V1.
 - F2. Clean starter - A4 installs the released `fretboard`, generates each public starter outside the monorepo, and builds it against crates.io without source overrides.
 - F3. Workbench delivery - A2 builds the connected workbench workflow, runs public diagnostics, and reports framework friction rather than patching around it privately.
 - F4. Consumer correction - A1 reproduces a friction entry against public APIs, changes the narrow owner layer, publishes a new version, and removes the workaround from the consumer.
@@ -111,7 +156,7 @@ Continuing to add crates, component breadth, and micro-ADRs before closing this 
 
 | Signal | Pass threshold | Evidence owner |
 | --- | --- | --- |
-| Release graph | 0 internal dependency issues; 0 version-line issues; all supported optional lanes package | Fret release CI |
+| Release graph | U17 handoff and independent intake report 0 internal dependency issues, 0 version-line issues, and all supported optional lanes package | U17 evidence + intake audit |
 | Public docs | Successful docs.rs build for all taught and consumer-used crates | Registry evidence ledger |
 | Public scaffolds | All five starters build registry-only from clean temporary directories | Fret post-publish CI |
 | Workbench behavior | All connected workflow diagnostics pass with stable selectors and semantics | Consumer CI and bundles |
@@ -178,7 +223,8 @@ cold-upgrade, and governance gate is green.
 
 - The consumer is a release-readiness workbench whose versioned project snapshot and checklist feed an editable review, asynchronous validation, a triage table, recorded decisions, and a persisted readiness report.
 - The consumer repository may begin private, but must be independently clonable and publish its source and evidence by the final decision unless legal or security constraints are documented before implementation starts.
-- At least two coherent post-`0.1.0` validation versions can be published during the window; a partial or unusable publication does not become V1/V2 evidence, and exact versions follow semver and release-plz state.
+- U17 supplies one immutable coherent vNext V1, and this follow-on can publish one coherent V2; a
+  partial or unusable publication cannot be relabeled as either baseline.
 - A platform unavailable for reasons outside Fret may qualify for the single extension, but simulated compile-only evidence cannot replace the required runtime result.
 - Existing stricter checked-in performance thresholds take precedence over R20; looser historical thresholds do not silently weaken R20.
 
@@ -187,8 +233,14 @@ cold-upgrade, and governance gate is green.
 - KTD1. Freeze by default, allow the minimum evidence-backed change - a new manifest, public feature, component family, or ADR exception must cite its blocked R/AE ID, show why current public surfaces fail, define the smallest change, name an owner, and state when the exception closes or is removed; a `hard-contract` label alone is insufficient.
 - KTD2. Registry state is the admissible dependency/provenance boundary - local paths and package dry runs are preflight evidence, while only published versions, crates.io resolution, and docs.rs records close public consumption; ADRs remain authoritative for behavior, layering, and stability.
 - KTD3. Separate repository, not a subdirectory - the workbench has its own Git history, lockfile, CI, diagnostics, and releases so monorepo conveniences cannot mask downstream cost.
-- KTD4. One default teaching language, layered public contracts - app authors learn `View -> AppUi -> Ui`, reusable components learn `IntoUiElement`/`into_element_in`, and `Render`/`RenderOnce` stay advanced-public until an ADR, replacement evidence, and versioned migration justify a different classification; U6 runs one bounded no-new-API comparison before reaffirming or superseding this choice.
-- KTD5. Consumer evidence controls refactors - scaffold/docs/facade friction belongs to `fret` or `fretboard`, interaction defaults and recipes belong to ecosystem/domain crates, and a mechanism change enters `fret-ui` only after the same gap appears through two different public entry points and call chains, each with its own minimal reproduction and no shared consumer adapter that duplicates the symptom, and cannot be solved above the mechanism layer.
+- KTD4. Validate one frozen vNext language rather than choosing between generations - the workbench
+  consumes Entity/View, RenderOnce, IntoElement, Resource, Extension, Task, and Subscription through
+  ADR 0334's control plane. A bounded comparison measures unexplained ceremony against pinned GPUI,
+  but cannot reintroduce the superseded 0.1 language or add a second conversion contract.
+- KTD5. Consumer evidence may refine but not bypass contract ownership - fixes land in the owner
+  named by ADRs 0334-0338, with a V2 migration when a hard contract changes. Workbench-local shims,
+  hidden raw-context escape, and broad root forwarding are evidence of failure, not acceptable
+  convergence.
 - KTD6. Owner crates publish before root proxies expand - the consumer depends directly on required workspace, mutation, and editor owners; a new `fret` root feature requires a stable teaching story, while every new release node first passes keep/merge/delete review.
 - KTD7. ADR files remain canonical - the active registry is generated or checked from ADR lifecycle metadata and alignment evidence, not maintained as a competing manual truth.
 - KTD8. Two releases and a clean-room upgrade prove maintenance - a fresh build proves installation, while A4's registry-to-registry upgrade tests whether public contracts and migration guidance work without maintainer foreknowledge.
@@ -200,11 +252,9 @@ cold-upgrade, and governance gate is green.
 
 ```mermaid
 flowchart TB
-  Freeze[Strategic freeze and live baseline] --> Closure[Release graph closed]
-  Closure --> Preflight[Packaged shadow workbench and public web diagnostics]
-  Preflight --> PublishV1[Registry release V1 and docs.rs]
-  PublishV1 --> Scaffolds[Clean public scaffold matrix]
-  PublishV1 --> Consumer[Separate workbench repository]
+  U17[vNext U17 immutable registry V1 handoff] --> Intake[Independent intake audit]
+  Intake --> Scaffolds[Registry scaffold sample]
+  Intake --> Consumer[Separate workbench repository]
   Consumer --> V1Matrix[V1 platform and performance baseline]
   V1Matrix --> Friction[Consumer friction ledger]
   Friction --> Governance[Active ADR governance]
@@ -232,10 +282,10 @@ stateDiagram-v2
 
 | Window | Outcome | Units |
 | --- | --- | --- |
-| 2026-07-12 to 2026-07-25 | Stop line, minimal active-decision registry, live baseline, zero release-closure defects, packaged consumer/browser preflight | U1-U2, U11 |
-| 2026-07-26 to 2026-08-22 | Published V1, clean public scaffolds, frozen V1 runtime baseline, connected external workbench workflow | U3, U10, U4-U5 |
-| 2026-08-23 to 2026-09-19 | Active ADR governance and consumer-driven authoring/capability/crate decisions | U7, U6 |
-| 2026-09-20 to 2026-10-10 | Published V2, upgrade, platform/performance matrix, final decision | U8-U9 |
+| Activation | Audit the immutable U17 V1 handoff without reopening release closure | U1-U3, U10-U11 as intake only |
+| External V1 | Connected independent workbench, cold author, V1 platform/performance baseline | U4-U5 |
+| Consumer convergence | ADR governance and evidence-backed vNext V2 corrections | U7, U6 |
+| Real upgrade and decision | Publish V2, run the clean V1-to-V2 upgrade and full matrix, decide positioning | U8-U9 |
 
 ### System-Wide Impact
 
@@ -254,12 +304,12 @@ stateDiagram-v2
 
 | Unit | Title | Key files | Depends on |
 | --- | --- | --- | --- |
-| U1 | Establish stop line and live baseline | strategy, validation baseline, strategic/ADR gates | None |
-| U2 | Close supported release graph | manifests, release-plz, release closure | U1 |
-| U11 | Preflight packaged consumer and public web diagnostics | shadow workbench, public WS session, packaged diagnostics | U2 |
-| U3 | Publish validation release V1 | release workflow, changelog, registry status | U11 |
-| U10 | Gate public scaffolds against registry V1 | fretboard scaffold tests, registry consumer workflow | U3 |
-| U4 | Bootstrap independent workbench | consumer manifest/CI/source gates, environment protocol | U3 |
+| U1 | Audit inherited U17 stop-line/baseline evidence | U17 strategy, ADR, and immutable baseline artifacts | vNext U17 (intake only) |
+| U2 | Audit inherited coherent release graph | U17 release closure and exact wave evidence | U1 (intake only) |
+| U11 | Audit inherited packaged/public diagnostics preflight | U24/U17 cold package and diagnostics evidence | U2 (intake only) |
+| U3 | Pin the handed-off registry V1 | U17 immutable release/tag/lockfile/docs.rs evidence | U11 (intake only) |
+| U10 | Sample public scaffolds against handed-off V1 | registry consumer workflow | U3 (intake only) |
+| U4 | Bootstrap independent workbench | consumer manifest/CI/source gates, environment protocol | vNext U17 and intake audit |
 | U5 | Deliver connected workbench workflow and V1 baselines | consumer features, diagnostics, V1 perf/platform evidence | U4 |
 | U7 | Complete active ADR governance | ADR registry/lifecycle/alignment gates | U1, U5 |
 | U6 | Converge authoring and capabilities from evidence | app/component surfaces and consumer friction decisions | U5, U7 |
@@ -267,6 +317,9 @@ stateDiagram-v2
 | U9 | Execute fixed strategic decision | decision evidence and public positioning | terminal failure, or U8 and U10 results |
 
 ### U1. Establish The Stop Line And Live Baseline
+
+> vNext rebase: U17 owns creation of this evidence. This section is an intake audit schema and does
+> not authorize the external plan to recreate the pre-vNext baseline or strategic freeze.
 
 - **Goal:** Make horizontal freeze exceptions and the 2026-07-12 release/docs/consumer baseline machine-reviewable.
 - **Requirements:** R1, R4, R13, R17, R21.
@@ -283,16 +336,25 @@ stateDiagram-v2
   - Removing an obsolete crate, feature, or ADR index entry does not require an expansion exception.
   - Archive and historical workstream text does not trigger live-surface failures.
   - A new/touched ADR with a missing or one-way lifecycle link fails before later authoring ADR changes can land.
-- **Verification:** The stop-line gate is deterministic on macOS/Linux CI and the baseline document records the current 54-crate release graph, seven closure errors, registry/docs state, and absence of a named independent consumer.
+- **Verification:** Intake deterministically verifies U17's exact wave, registry/docs state, ADR
+  graph, immutable tag/lockfile, and the absence of any source override; historical 54-crate/seven
+  error evidence remains labeled pre-vNext.
 
-### U2. Close And Package The Supported Release Graph
+### U2. Audit The Handed-Off Supported Release Graph
 
-- **Goal:** Reach a zero-defect release graph whose supported optional lanes can be packaged and published in order.
+> vNext rebase: vNext U17 owns release closure and exact-version publication. This section is
+> retained only to audit the handed-off graph; this follow-on does not close or publish V1 again.
+
+- **Goal:** Verify that U17 handed off the zero-defect exact-version release graph required by the
+  external consumer without changing or republishing it.
 - **Requirements:** R2-R4, R16.
 - **Dependencies:** U1.
 - **Files:** `release-plz.toml`; `Cargo.toml`; `Cargo.lock`; `ecosystem/fret/Cargo.toml`; `crates/fret-ui/Cargo.toml`; `ecosystem/fret-ui-shadcn/Cargo.toml`; consumer-required ecosystem manifests; `crates/fret-mechanism-harness/Cargo.toml`; `tools/release_closure_check.py`; `tools/pre_release.py`; `.github/workflows/release-guards.yml`; `docs/release/v0.1.0-release-checklist.md`; `docs/release/release-plz-adoption-analysis.md`; generated historical and validation-release publish order/waves.
-- **Approach:** Close the current taught surface first; publish only owner crates directly required by R9, remove or demote unsupported root aliases rather than shipping dangling optional dependencies, and classify `fret-mechanism-harness` as test support before deciding whether its package-time contract publishes or its dev-dependency edges disappear.
-- **Execution note:** Treat each of the seven current closure errors as a red packaging case and close the graph before changing scaffold or workbench code.
+- **Approach:** Re-run closure and package-resolution checks against the immutable U17 tag, wave
+  manifest, and registry sources. Any mismatch blocks activation and returns to the vNext plan as a
+  failed handoff; this follow-on does not repair V1 in place.
+- **Execution note:** The historical seven closure errors are provenance only. Intake starts from
+  the zero-defect U17 claim and tries to falsify it.
 - **Patterns to follow:** Selected whitelist and version group in `release-plz.toml`; `tools/release_closure_check.py`; the schema of historical `docs/release/v0.1.0-publish-waves.txt`, written to a validation-version-specific manifest rather than reused as live state.
 - **Test scenarios:**
   - The full release scope reports zero internal dependency and version-line issues.
@@ -303,9 +365,13 @@ stateDiagram-v2
   - The validation V1 wave manifest's crate set exactly equals `release-plz.toml` at its release commit; the historical v0.1.0 wave file cannot satisfy this check.
 - **Verification:** All release-scope crates package, the release guard is green, and the historical release docs clearly label old counts rather than overwriting them as current facts.
 
-### U11. Preflight The Packaged Consumer And Public Web Diagnostics
+### U11. Audit Packaged Consumer And Public Web Diagnostics Preflight
 
-- **Goal:** Falsify package and browser-tooling gaps before the first immutable validation release without treating local evidence as public acceptance.
+> vNext rebase: vNext U24 and U17 own packaged cold preflight and the public diagnostic baseline.
+> This section defines intake evidence only and cannot delay activation by reopening vNext V1.
+
+- **Goal:** Verify that U24/U17 packaged-consumer and browser-tooling evidence is reproducible before
+  formal external work begins.
 - **Requirements:** R3, R7-R10, R19-R20.
 - **Dependencies:** U2.
 - **Files:** `crates/fretboard/Cargo.toml`; `crates/fretboard/src/dev/web.rs`; `crates/fretboard/src/diag.rs`; `crates/fretboard/src/scaffold/templates.rs`; `crates/fret-diag/Cargo.toml`; `crates/fret-diag/src/cli/`; `crates/fret-diag/src/diag_run.rs`; `crates/fret-diag/src/diag_perf.rs`; `crates/fret-diag-ws/`; public CLI contract tests; `crates/fretboard/tests/`; `docs/ui-diagnostics-and-scripted-tests.md`; `.github/workflows/release-guards.yml`.
@@ -319,15 +385,22 @@ stateDiagram-v2
   - The supervisor produces browser bundles plus a baseline through the public `dev web` and `diag run/perf` implementations without invoking any repo-only binary.
   - Public help, scaffold READMEs, and docs contain no `fretboard-dev`, `apps/fret-devtools-ws`, or monorepo `tools/diag-scripts/` instruction for the external path.
   - A package/local-registry success is labeled preflight and cannot unlock U4 or count as registry proof.
-- **Verification:** The exact V1 package set and public browser diagnostics contract pass native/web shadow-consumer tests, so U3 publishes a version already capable of producing the required external evidence.
+- **Verification:** The exact handed-off V1 package set and public browser diagnostics evidence are
+  reproducible; no result here publishes or mutates V1.
 
-### U3. Publish Validation Release V1
+### U3. Pin And Verify The Handed-Off Registry V1
 
-- **Goal:** Publish the first validation release and establish registry/docs.rs visibility before any registry consumer gate runs.
+> vNext rebase: superseded as an executable publication unit by vNext U17. The external plan pins
+> and verifies U17's immutable registry V1; it never republishes or substitutes a 0.1 validation V1.
+
+- **Goal:** Pin U17's immutable V1 release, tag, wave manifest, lockfile, registry visibility, and
+  docs.rs results before any external consumer gate runs.
 - **Requirements:** R3-R4.
 - **Dependencies:** U11.
 - **Files:** `.github/workflows/release-plz.yml`; `release-plz.toml`; release-scope manifests; `CHANGELOG.md`; `tools/pre_release.py`; `tools/release_wave_registry_status.py`; local rustdoc preflight configuration; immutable validation-release publish order/waves and `docs/release/` evidence.
-- **Approach:** Run ordered packaging/dry-run preflight, publish V1 through the canonical release workflow, wait for every wave to become registry-visible, and poll docs.rs for taught and consumer-required crates before triggering U10 or U4.
+- **Approach:** Consume U17's immutable evidence, independently resolve the exact packages from the
+  registry, verify wave completeness and docs.rs results, and archive a read-only intake record
+  before triggering U10 or U4.
 - **Execution note:** A package archive or dry run never advances U10/U4. After any unexpected partial-publish failure, halt the wave, inventory immutable published artifacts, and resume only missing crates whose prepared artifacts and dependency versions still match; otherwise mark that version unusable and start a new coherent version-group release.
 - **Patterns to follow:** release-plz release/release-pr split; deterministic publish waves; `tools/release_wave_registry_status.py`.
 - **Test scenarios:**
@@ -337,13 +410,18 @@ stateDiagram-v2
   - A simulated partial publish resumes only byte-for-byte compatible missing artifacts; a changed artifact or dependency version forces a new coherent validation version.
   - Local rustdoc preflight fails on the same taught feature profile docs.rs will build.
   - docs.rs success/failure is recorded per taught and consumer-required crate without treating a queued build as success.
-- **Verification:** One coherent V1 is fully visible on crates.io, docs.rs results are classified, partial attempts are explicitly unusable, and immutable registry/version evidence unlocks U10 and U4.
+- **Verification:** The exact U17 V1 is fully visible on crates.io, docs.rs results are classified,
+  partial attempts are explicitly unusable, and immutable registry/version evidence unlocks U10
+  and U4 without any publication action in this plan.
 
 ### U10. Gate Public Scaffolds Against Registry V1
 
+> vNext rebase: U17 owns the exhaustive registry scaffold gate. This follow-on may sample the same
+> public path as independent intake evidence, but scaffold closure is not a second V1 release unit.
+
 - **Goal:** Prove every public starter outside the monorepo after V1 exists in the registry.
 - **Requirements:** R5-R6, R8.
-- **Dependencies:** U3.
+- **Dependencies:** vNext plan U17 and successful intake audit.
 - **Files:** `crates/fretboard/src/scaffold/mod.rs`; `crates/fretboard/src/scaffold/templates.rs`; scaffold tests in those modules and `crates/fretboard/tests/`; `tools/check_registry_scaffolds.py`; `tools/test_check_registry_scaffolds.py`; `.github/workflows/registry-consumer.yml`; `docs/first-hour.md`; `docs/crate-usage-guide.md`; `docs/examples/todo-app-golden-path.md`; `README.md`.
 - **Approach:** Keep repo mode for contributor speed, add a post-publish public-mode compile matrix that installs V1 `fretboard`, generates into a system temporary directory, rejects source overrides, and resolves the exact released version from crates.io.
 - **Execution note:** Local-registry or package-archive tests remain preflight; this unit runs only after U3 registry visibility succeeds.
@@ -384,8 +462,12 @@ stateDiagram-v2
 - **Files (consumer repo):** `src/workbench/`; `src/editor/`; `src/tasks/`; `src/settings/`; `src/table/`; `src/report/`; `tests/workbench_flow.rs`; `tests/accessibility.rs`; `diag/workbench-smoke.json`; `diag/workbench-error-retry.json`; `diag/workbench-persistence.json`; `diag/workbench-perf.json`; `diag/workbench-perf-holdout.json`; V1 platform/perf/build baselines under `docs/` and `diag/`.
 - **Files (Fret repo):** `docs/validation/external-workbench/FRICTION_LEDGER.md`.
 - **Approach:** Implement the R9 release-readiness job end to end: edit and save a review for a versioned project snapshot, run asynchronous validation, triage/filter findings and record decisions, persist settings/layout, and save a readiness report. Define document states `Clean`, `Dirty`, `Saving`, and `SaveFailed`; task states `Idle`, `Running`, `Succeeded`, `Failed`, `Cancelling`, and `Cancelled`; and table states `InitialEmpty`, `Loading`, `Loaded`, `NoMatches`, and `LoadFailed` before scripting the flow.
-- **Execution note:** U5 is consumer-and-evidence only. Record and minimally reproduce nonblocking framework friction for U6; if a stop-ship public gap prevents V1 from running, return to U11/U3 and publish a replacement coherent V1. That replacement invalidates every prior U10/U4/U5 artifact: rerun `U3 -> (U10 and U4) -> U5`, repin the consumer, and regenerate every affected baseline before continuing.
-- **Patterns to follow:** `WorkspaceApp` and `WorkspaceWorkbench`; app-facing DataTable recipes; editor inspector bindings; public `fretboard diag run/perf`; stable `test_id` conventions.
+- **Execution note:** U5 is consumer-and-evidence only. Record and minimally reproduce framework
+  friction for U6. A stop-ship V1 gap remains evidence against V1 and is corrected through the real
+  V2 lane; it does not reopen U17 or relabel a replacement build as the same immutable V1.
+- **Patterns to follow:** ADR 0334 Entity/View and RenderOnce composition; ADR 0335 Resources and
+  Extensions; app-facing DataTable/editor bindings; public `fretboard diag run/perf`; stable
+  `test_id` conventions.
 - **Test scenarios:**
   - Covers AE2. The user produces a readiness report, and restart restores the last successfully saved review, decisions, settings, and pane state.
   - Dirty close prevents silent data loss; save failure preserves the dirty review, exposes a retryable error, and restart never presents an unsaved draft as committed output.
@@ -401,9 +483,13 @@ stateDiagram-v2
 
 - **Goal:** Extend the U1 current-decision baseline into reliable supersession and evidence governance before U6 changes authoring ADRs.
 - **Requirements:** R1, R4, R17.
-- **Dependencies:** U1, U5.
-- **Files:** `docs/adr/README.md`; `docs/adr/ACTIVE_DECISIONS.md`; current ADR lifecycle metadata; `docs/adr/IMPLEMENTATION_ALIGNMENT.md`; `tools/check_adr_lifecycle.py`; `tools/test_check_adr_lifecycle.py`; `.github/workflows/release-guards.yml`.
-- **Approach:** Require structured lifecycle metadata for touched/current ADRs, validate bidirectional supersession and current evidence anchors, and resolve the known conflicting decision pairs explicitly without building a natural-language overlap detector.
+- **Dependencies:** vNext U17 intake and U5.
+- **Files:** `docs/adr/README.md`; ADR 0334-0338 lifecycle metadata;
+  `docs/adr/IMPLEMENTATION_ALIGNMENT.md`; `tools/check_adr_supersession.py`; follow-on lifecycle and
+  evidence checkers; `.github/workflows/release-guards.yml`.
+- **Approach:** Preserve the vNext structured lifecycle graph, validate current evidence anchors,
+  and govern any V2 amendment/supersession explicitly without building a natural-language overlap
+  detector or reviving superseded 0.1 decisions.
 - **Execution note:** Start with the known conflicting decision pairs and current Accepted/Proposed surface; do not mechanically modernize historical prose.
 - **Patterns to follow:** Stable ADR numbers; `IMPLEMENTATION_ALIGNMENT.md`; current-doc-only obsolete-name policy; generated indexes backed by canonical files.
 - **Test scenarios:**
@@ -419,16 +505,25 @@ stateDiagram-v2
 - **Goal:** Leave one ordinary authoring language and remove only the shallow abstractions the consumer proves costly.
 - **Requirements:** R13-R16.
 - **Dependencies:** U5, U7.
-- **Files:** `ecosystem/fret/src/view/context.rs`; `ecosystem/fret/src/view/shell.rs`; `ecosystem/fret/src/authoring_surface_policy_tests.rs`; `ecosystem/fret/tests/surface_policy/`; `ecosystem/fret-ui-kit/src/ui_builder.rs`; `crates/fret-ui/src/element.rs`; `tools/check_surface_policy.py`; `tools/gate_examples_source_tree_policy.py`; `docs/authoring-golden-path.md`; `docs/adr/0039-component-authoring-model-render-renderonce-and-intoelement.md`; `docs/adr/0308-view-authoring-runtime-and-hooks-v1.md`; `docs/adr/0319-public-authoring-state-lanes-and-identity-contract-v1.md`; `docs/adr/IMPLEMENTATION_ALIGNMENT.md`; `docs/validation/external-workbench/CRATE_DECISIONS.md`.
-- **Approach:** Fix only reproduced friction-ledger entries in their owner layer, keep `View -> AppUi -> Ui` plus `IntoUiElement`/`into_element_in` as the default teaching path, move accidentally reachable raw element access behind an explicit advanced extension, and require a separate hard-contract exception before mechanism or crate-boundary work not proven by those entries. Before reaffirming KTD4, time-box a no-new-API fixture that implements one stateful view and one reusable component through both the canonical and advanced-public paths and compares call sites, capability leakage, test complexity, and migration cost.
+- **Files:** vNext `ecosystem/fret/src/` facade and composition modules; facade/source-policy tests;
+  `crates/fret-ui/src/` lowering/context owners; `tools/check_surface_policy.py`;
+  `tools/gate_examples_source_tree_policy.py`; current authoring docs; ADRs 0334-0338;
+  `docs/adr/IMPLEMENTATION_ALIGNMENT.md`; `docs/validation/external-workbench/CRATE_DECISIONS.md`.
+- **Approach:** Fix reproduced friction in the owner named by ADRs 0334-0338 while preserving one
+  Entity/View, RenderOnce, and IntoElement teaching path. Time-box a no-new-API fixture that compares
+  the canonical V1 call sites with pinned GPUI and records capability leakage, test complexity, and
+  migration cost. A V2 contract change amends the owning ADR and migration; it cannot add a parallel
+  adapter, old AppUi lane, or broad raw context.
 - **Execution note:** Characterize the V1 consumer call sites before breaking the API; the comparison fixture is evidence, not a second taught path, and replacement docs plus the V2 migration must land with each deletion.
 - **Patterns to follow:** Alias-aware facade tests; two-layer source/API surface enforcement; explicit `advanced::raw` extensions; ADR alignment evidence anchors.
 - **Test scenarios:**
   - Ordinary app and reusable-helper examples compile using the canonical app/component paths without raw context access.
   - Removed or advanced-only aliases fail compile/source-policy tests with the replacement path documented.
   - A component cannot obtain driver/tree/model/frame capabilities through a narrow context unless its declared contract includes them.
-  - Low-level mechanism tests continue to use `Render`/element contexts without those names returning to first-hour or ordinary component docs.
-  - The bounded KTD4 comparison either supports the canonical teaching path or supplies the formal ADR/replacement/migration evidence required to change it; it cannot add another conversion contract.
+  - Low-level Element/renderer tests remain namespaced advanced mechanisms without raw contexts
+    returning to first-hour or ordinary component docs.
+  - The bounded KTD4 comparison either supports the vNext teaching path or supplies a formal
+    ADR/V2 migration; it cannot add another conversion or state contract.
   - A proposed crate merge with no consumer/release evidence is rejected by the decision record; a proven shallow facade has imports/tests migrated before deletion.
 - **Verification:** The consumer workaround is gone, the ordinary authoring surface has one documented path, advanced seams remain explicit, and all affected ADR rows cite current tests and consumer evidence.
 
@@ -489,7 +584,7 @@ python3 tools/check_consumption_profiles.py
 python3 tools/check_surface_policy.py
 python3 tools/gate_examples_source_tree_policy.py
 python3 tools/check_diag_scripts_registry.py
-cargo nextest run -p fretboard -p fret-diag -p fret -p fret-workspace -p fret-ui-kit -p fret-ui-shadcn --no-fail-fast
+cargo nextest run -p fret-core -p fret-platform -p fret-runtime -p fret-render -p fret-ui -p fret-render-wgpu -p fret-host-winit -p fret-host-web -p fret-live-subsecond -p fret-ui-headless -p fret-ui-primitives -p fret-ui-shadcn -p fret-diag-runtime -p fretboard -p fret --no-fail-fast
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
@@ -557,7 +652,8 @@ Every run records repository tag, Cargo.lock hash, Fret version, OS/windowing/ba
 - `STRATEGY.md` defines the product problem, guiding approach, metrics, tracks, and 2026-10-10 milestone.
 - `docs/plans/2026-06-30-001-refactor-ui-framework-architecture-plan.md` requires second-hour app slices before more component breadth.
 - `docs/plans/2026-07-09-002-refactor-gpui-ergonomics-boundary-plan.md` and `docs/audits/gpui-ergonomics-boundary-audit-2026-07.md` prove the in-repo app-facing boundary and name its limits.
-- `tools/release_closure_check.py` reports the 54-crate, seven-error baseline used by U1/U2.
+- `tools/release_closure_check.py` recorded the historical pre-vNext 54-crate, seven-error baseline;
+  U1/U2 intake instead requires U17's zero-defect vNext handoff.
 - `crates/fretboard/src/scaffold/mod.rs` proves repo/path scaffold compilation; `crates/fretboard/src/scaffold/templates.rs` proves only the current versioned manifest shape.
 - `crates/fretboard/src/diag.rs` exposes `DiagCliMode::PublicAppAuthor`, and `crates/fret-diag/src/diag_run.rs` / `diag_perf.rs` already carry WebSocket client paths, while the loopback server remains a non-published `apps/fret-devtools-ws` binary; U11 closes that ownership gap without promoting maintainer suites.
 - `docs/release/v0.1.0-release-checklist.md` and `docs/release/release-plz-adoption-analysis.md` preserve historical release strategy but contain dated closure state.

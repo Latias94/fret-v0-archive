@@ -7,6 +7,10 @@ artifact_readiness: implementation-ready
 product_contract_source: ce-plan-bootstrap
 execution: code
 origin: docs/plans/2026-07-02-001-refactor-ui-framework-phase2-closeout.md
+artifact_role: historical
+superseded_by: docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md
+replacement: docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md
+status_note: "Historical Phase 3 evidence; unfinished scan/render closures are re-owned by vNext units U2, U9, and U18."
 ---
 
 # UI Framework Phase 3 Retained Bridge Deletion - Plan

@@ -1,0 +1,391 @@
+# ADR 0334: Public Authoring, Entity/View Identity, and Element Lowering v2
+
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "accepted-vnext-contract-freeze",
+  "alignment": "not-implemented",
+  "vnext_contract_domains": [
+    "element-lowering",
+    "entity-view-identity",
+    "public-authoring"
+  ],
+  "supersedes": [
+    "0031",
+    "0039",
+    "0051",
+    "0085",
+    "0086",
+    "0110",
+    "0187",
+    "0213",
+    "0223",
+    "0269",
+    "0308",
+    "0319"
+  ],
+  "amends": [
+    "0028",
+    "0160",
+    "0165",
+    "0212"
+  ]
+}
+-->
+
+Status: Accepted (vNext contract freeze)
+
+Alignment: Not implemented
+
+Date: 2026-07-12
+
+Decision owner: public authoring, Entity/View identity, and the sole element-lowering call-site
+contract.
+
+## Context
+
+Fret currently exposes several overlapping authoring and state models:
+
+- kernel `Render`, `RenderOnce`, and `IntoElement` traits that require host generics, raw element
+  contexts, or caller-provided element identity;
+- ecosystem `View`, `AppUi`, `Ui`, `UiChild`, `LocalState`, and `IntoUiElement<H>` paths;
+- app-owned `Model<T>`, raw globals, and hook-keyed local state;
+- low-level `AnyElement` construction that is often taught as ordinary component authoring.
+
+The resulting surface is wider than GPUI at the point where authors compose children, while still
+providing weaker scope and lifetime guarantees. In particular, implementing the nominal
+`RenderOnce` trait is not currently sufficient to pass a component directly to `.child(...)` or
+`.children(...)`.
+
+vNext replaces these doctrines rather than forwarding them. The goal is one small public language
+for ordinary authors, one independently allocated identity primitive, one stateful render path, one
+stateless render path, and one child-conversion contract.
+
+This ADR freezes a target contract. It does not claim that current `fret-ui`, `fret-runtime`, or the
+`fret` facade implements it. Implementation evidence is tracked separately in
+`IMPLEMENTATION_ALIGNMENT.md`.
+
+## Decision
+
+### 1. Freeze the taught control-plane vocabulary
+
+The ordinary public language is limited to these twelve control-plane nouns:
+
+1. `Entity`
+2. `View`
+3. `ViewCx`
+4. `UpdateCx`
+5. `RenderOnce`
+6. `ComponentCx`
+7. `IntoElement`
+8. `Resource`
+9. `Extension`
+10. `ExtensionPoint`
+11. `Task`
+12. `Subscription`
+
+This is a teaching and control-plane budget, not a claim that the entire public API contains only
+twelve Rust types. IDs, weak handles, fragments, style builders, events, actions, host adapters,
+renderer contracts, low-level `Element` machinery, and diagnostics types remain available through
+focused modules or advanced imports.
+
+`Model`, `LocalState`, raw `Global`, `Plugin`, `InstallIntoApp`, `AppUi`, `UiChild`,
+`IntoUiElement<H>`, `UiHost`-generic authoring, and app-driver assembly are not parallel vNext
+doctrines. They are removed after their consumers migrate.
+
+### 2. Make `Entity<T>` the sole dynamic value identity
+
+`Entity<T>` is the only independently allocated, identity-bearing mutable value handle in the
+ordinary state model.
+
+It has all of the following semantics:
+
+- a stable, generational `EntityId` inside one process epoch;
+- cheap typed strong handles and a typed weak form;
+- deterministic last-strong-release and stale weak-upgrade failure;
+- per-Entity observation and revision tracking;
+- main-thread mutation through `UpdateCx<T>` rather than exposing a store lease;
+- deterministic same-Entity reentrant-update failure in every build profile;
+- unwind-safe restoration of runtime invariants before a panic resumes;
+- owner and `CodeEpoch` attribution under ADR 0336.
+
+Dropping the last strong handle during an update cannot expose a half-removed entry. The runtime
+finishes or unwinds the active update, commits or discards it according to the update contract, and
+then performs final release exactly once.
+
+`TypeId` may accelerate typed lookup inside one loaded epoch. It is not Entity identity and cannot
+appear in persisted state, diagnostics correlation keys intended to survive a rebuild, wire data,
+or cross-epoch matching.
+
+No typed `Entity<T>` value or user destructor crosses a `CodeEpoch`. A structural epoch rebuild
+recreates Entities and restores only explicitly allowed code-free Resource and interaction data.
+
+### 3. Make `View` the stateful render contract for `Entity<V>`
+
+A stateful UI object stores its identity-local state and child Entity handles in `V` and implements
+`View`. The runtime renders it only through an `Entity<V>`.
+
+The contract is equivalent to:
+
+```rust,ignore
+pub trait View: 'static {
+    fn render(&mut self, cx: &mut ViewCx<Self>)
+        -> impl IntoElement + use<Self>;
+}
+```
+
+The exact lifetime spelling may evolve while preserving these requirements:
+
+- the render result is one owned `IntoElement` root;
+- the result does not borrow `ViewCx` beyond the call;
+- `Entity<V>` itself is valid child input and lowers through the same `IntoElement` path;
+- rendering records Entity and Resource dependencies against the enclosing Entity transaction;
+- callbacks do not capture a mutable view reference; they resolve a generational handler and later
+  receive `UpdateCx<V>`;
+- identity-local persistent state lives in `V`, not in element-local `Any` or a hidden hook store;
+- independently owned stateful children are explicit `Entity<ChildView>` fields or values.
+
+Moving an Entity-backed View between Windows preserves normal Entity identity and state while
+rebinding Window-scoped Resource dependencies. An epoch rebuild is different: the old typed Entity
+is destroyed and a new epoch reconstructs the View.
+
+### 4. Make `RenderOnce` the stateless component contract
+
+Reusable stateless components implement only `RenderOnce`:
+
+```rust,ignore
+pub trait RenderOnce: Sized + 'static {
+    fn render_once(self, cx: &mut ComponentCx<'_>)
+        -> impl IntoElement + use<Self>;
+}
+```
+
+Rust 2024 return-position `impl Trait` otherwise permits the opaque result to capture the context
+borrow. The vNext trait uses precise capture (`+ use<Self>`, or the semantically equivalent stable
+spelling required by the pinned toolchain) so the framework may immediately convert and lower the
+result without retaining a borrow of `ComponentCx`.
+
+`RenderOnce` consumes its value and lowers exactly once. It gives the component no independently
+allocated identity, no persistent local state, and no caller-supplied element ID.
+
+### 5. Reserve the literal blanket `IntoElement` lowering
+
+The framework reserves this blanket implementation in substance:
+
+```rust,ignore
+impl<T> IntoElement for T
+where
+    T: RenderOnce,
+{
+    type Element = RenderOnceElement<T>;
+
+    fn into_element(self) -> Self::Element {
+        RenderOnceElement::new(self)
+    }
+}
+```
+
+`RenderOnceElement<T>` is a hidden frame-local carrier. It invokes `render_once` at lowering time,
+converts the returned value through the same `IntoElement` contract, and then ceases to exist before
+the frame safe point defined by ADR 0336.
+
+This yields the required call-site contract:
+
+```rust,ignore
+container()
+    .child(Badge::new("direct"))
+    .children(items.map(Badge::new))
+```
+
+No derive, host generic, element ID, context argument, user adapter trait, or explicit conversion is
+allowed at these call sites.
+
+The independent Rust 1.92 coherence fixture proves that this literal blanket can coexist with:
+
+- framework primitives that implement `IntoElement` directly;
+- a downstream advanced type that implements `IntoElement` directly but not `RenderOnce`;
+- direct `.child(...)` and `.children(...)` composition of a downstream RenderOnce-only type.
+
+A type cannot intentionally implement both `RenderOnce` and `IntoElement`; Rust rejects that overlap
+with E0119. This is desirable because a type must choose stateless component lowering or an advanced
+element conversion, not both.
+
+Because the literal blanket is proven on the pinned toolchain, the previously considered invisible
+carrier fallback is not selected. A future change that removes the blanket requires a superseding
+ADR and must preserve the exact no-derive call-site corpus.
+
+### 6. Keep advanced `Element` support as a frame-local escape hatch
+
+Low-level primitives and specialized integrations may implement the advanced `Element` and
+`IntoElement` lane directly. That lane may expose layout, prepaint, paint, semantics, or renderer
+mechanisms through focused advanced modules, but it is not a second component doctrine.
+
+Advanced element values are frame-local and hold an epoch lease if their implementation can execute
+patch-domain code. They must be lowered or dropped, and the frame arena must be cleared, before a
+live-code safe point. Mounted and cached products retain only code-free data and generational IDs
+under ADR 0336.
+
+### 7. Give contexts capability-specific authority
+
+`ViewCx<V>` may:
+
+- read the current View and its render transaction metadata;
+- read scoped Resources while recording the resolved slot and revision;
+- compose child Entities and elements;
+- allocate stable handler IDs bound to the Entity owner and current epoch;
+- expose read-only environment and frame inputs required for authoring.
+
+It does not provide unstructured mutable application access. Mutation happens later through
+`UpdateCx<V>`.
+
+`UpdateCx<T>` may:
+
+- mutate the current Entity through one checked update transaction;
+- read or mutate Resources through their scoped APIs;
+- notify/observe according to committed revisions;
+- start owner-bound `Task` or `Subscription` work;
+- request runtime/window effects through portable ports;
+- create or update explicitly owned child Entities where the owning API permits it.
+
+`ComponentCx` is intentionally smaller. It may:
+
+- read environment values and scoped Resources;
+- record every Resource read against the enclosing Entity/View render transaction;
+- lower event closures into stable owner/epoch handler IDs;
+- compose and lower child elements.
+
+It cannot expose mutable application access, raw `ElementContext`, renderer or platform objects,
+task spawning, persistent local state, Entity mutation, or an escape to `UpdateCx`.
+
+Nested RenderOnce components aggregate their Resource observations into the same enclosing Entity
+render transaction. A stateless component never gains a hidden observation identity.
+
+### 8. Require exactly one root
+
+`View::render` and `RenderOnce::render_once` each return one value implementing `IntoElement`.
+Tuples or collections are not silently truncated or implicitly treated as multiple roots.
+
+Authors who need siblings use an explicit `Fragment` element. Fragment children participate in the
+normal key and identity rules; dynamic collections require stable keys. Omitting the Fragment is a
+compile error.
+
+### 9. Separate durable state identity from element identity
+
+`EntityId`, `ResourceId`, `GlobalElementId`, `NodeId`, `ViewId`, `BoundaryId`, and handler IDs solve
+different problems:
+
+- Entity IDs identify independently owned mutable values.
+- Resource IDs identify scoped ambient/shared slots under ADR 0335.
+- element/node/view-boundary IDs identify ephemeral authoring paths, mounted placements, retained
+  mechanisms, or frame products.
+- handler IDs are generational indirections into owner/epoch registries under ADR 0336.
+
+No implicit conversion makes these identities interchangeable. In particular, element-local state,
+cache-root identity, a retained Node, or a ViewBoundary cannot become a hidden substitute for
+Entity state.
+
+## GPUI Comparison
+
+Fret adopts GPUI's dense `IntoElement` child pipeline, typed Entity/View relationship, stateless
+RenderOnce concept, and frame-local advanced Element machinery.
+
+Fret deliberately differs in four places:
+
+- RenderOnce-only components need no derive because the literal blanket is reserved by the
+  framework.
+- ambient state is scoped Resource state rather than unrestricted TypeId globals.
+- contexts expose bounded capabilities rather than a general mutable application root.
+- retained callbacks and frame products obey explicit owner/epoch and code-free rules so live-code
+  safety is testable.
+
+The comparison target is the pinned Zed checkout recorded in `docs/repo-ref.md`, not moving
+upstream `main`.
+
+## Supersession and Amendment
+
+This ADR supersedes the authoring, Model/LocalState, View hook, observation, identity, app-driver,
+and old frame/cache doctrines listed in its metadata. Their still-valid invariants are carried
+forward here or in ADRs 0335, 0336, and 0338; their old public nouns remain historical only.
+
+It amends:
+
+- ADR 0028: per-frame element rebuilding and stable keys remain; persistent user state moves only
+  through Entity or Resource, and multiple roots require Fragment.
+- ADR 0160: builders decorate or construct values but cannot define a second child conversion or
+  terminal `IntoUiElement` path.
+- ADR 0165: Entity-backed View identity replaces cache-root/Node-derived public view identity while
+  dirty attribution and notification mechanisms remain.
+- ADR 0212: element identity remains useful for paths, slots, and diagnostics but is not durable
+  dynamic state identity.
+
+## Consequences
+
+### Positive
+
+- A stateless component is directly composable after implementing one trait.
+- Dynamic state and scoped ambient state have distinct, teachable owners.
+- Context signatures expose authority and make invalid lifecycle operations difficult to express.
+- Stateful children, weak ownership, teardown, and observation are available without teaching a
+  separate Model API.
+- The lowering path can enforce owner/epoch and frame-local lifetime rules in one place.
+
+### Costs
+
+- The current app facade, hook state, conversion helpers, host generics, and many examples must be
+  rewritten rather than aliased.
+- Entity/View and Resource observation need new runtime storage before this surface can be taught.
+- Advanced custom elements must respect a stricter frame-local and epoch-lease contract.
+- Rust coherence reserves `IntoElement` for all downstream RenderOnce types; dual implementations
+  are intentionally impossible.
+
+## Rejected Alternatives
+
+- **Keep RenderOnce plus a derive:** rejects the direct no-derive call-site requirement and repeats
+  GPUI ceremony that Fret can avoid.
+- **Keep AppUi/LocalState as a convenience layer:** preserves two state and context doctrines and
+  makes the old architecture permanent.
+- **Make every state value a Resource:** loses independent strong/weak ownership and last-owner
+  release for dynamic editor objects.
+- **Hide all state inside View hooks:** recreates a private Model store without explicit identity.
+- **Allow ComponentCx to mutate or spawn:** gives a stateless value a hidden lifetime and defeats
+  capability-specific contexts.
+- **Implicitly accept multiple roots:** makes identity and ordering ambiguous and risks silent child
+  loss.
+- **Use a universal boxed AnyElement as the taught return type:** discards static composition and
+  turns the low-level escape hatch into the ordinary model.
+
+## Required Evidence and Gates
+
+Contract acceptance requires the standalone fixture, not an assertion in this ADR:
+
+```bash
+python3 tools/test_vnext_coherence.py
+```
+
+The fixture proves:
+
+- a downstream RenderOnce-only `Badge` composes through `.child` and `.children` and lowers once;
+- framework primitives and a downstream advanced `IntoElement` coexist with the blanket;
+- a type that implements both lanes fails with E0119;
+- a multi-root View tuple fails to compile while an explicit keyed Fragment preserves both roots;
+- no derive, host generic, ID, raw context, or user adapter appears at the component call site.
+
+This proof establishes Rust language/coherence feasibility only. Implementation remains `Not
+implemented` until the actual Fret crates provide and exercise:
+
+- Entity strong/weak/release and per-Entity observation tests;
+- View/UpdateCx and nested ComponentCx Resource observation tests;
+- direct Entity/View and RenderOnce child composition tests;
+- stable keyed Fragment behavior and diagnostics;
+- compile-fail gates for retired public doctrines and forbidden context capabilities;
+- first-hour, stateful-child, workspace, data-table, and editor-binding authoring probes;
+- a pinned GPUI call-site scorecard with every additional Fret ceremony tied to a named guarantee.
+
+## Reference Evidence
+
+- Fret current traits: `crates/fret-ui/src/element.rs`
+- Fret current app authoring: `ecosystem/fret/src/view.rs`
+- GPUI element and RenderOnce contracts: `repo-ref/zed/crates/gpui/src/element.rs`
+- GPUI Entity/View lowering: `repo-ref/zed/crates/gpui/src/view.rs`
+- GPUI derive implementation: `repo-ref/zed/crates/gpui_macros/src/derive_into_element.rs`
+- Pinned SHA policy: `docs/repo-ref.md`

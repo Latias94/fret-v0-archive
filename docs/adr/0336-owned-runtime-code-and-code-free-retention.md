@@ -1,0 +1,441 @@
+# ADR 0336: Owned Runtime Code and Code-Free Retention
+
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "accepted-vnext-contract-freeze",
+  "alignment": "not-implemented",
+  "vnext_contract_domains": [
+    "code-free-retention",
+    "runtime-code-ownership",
+    "safe-point-census"
+  ],
+  "supersedes": [
+    "0074",
+    "0086",
+    "0105",
+    "0110",
+    "0111",
+    "0213",
+    "0223",
+    "0308"
+  ],
+  "amends": [
+    "0001",
+    "0005",
+    "0034",
+    "0141",
+    "0159",
+    "0176",
+    "0177",
+    "0178",
+    "0184",
+    "0224",
+    "0312",
+    "0327"
+  ]
+}
+-->
+
+Status: Accepted (vNext contract freeze)
+
+Alignment: Not implemented
+
+Date: 2026-07-12
+
+Decision owner: runtime code ownership, owner/epoch carrier accounting, code-free retained zones,
+origin rejection, safe points, quiescence, reverse teardown, and old-epoch census proof.
+
+## Context
+
+Fret's current runtime can retain user code in many forms:
+
+- callbacks and action hooks inside mounted elements or retained state;
+- typed Models and Globals stored through `Any`;
+- futures, executor jobs, timers, subscriptions, and detached work;
+- queued effects, inbox messages, and platform completions;
+- Plugin factories and service registry trait objects;
+- cache roots and frame products that may retain render closures;
+- thread-local or static storage in patch-domain code.
+
+The current Subsecond path receives a websocket notification on a worker thread and may call
+`subsecond::apply_patch` before the main event loop resets the UI. The reset path can use
+`mem::forget` to avoid dropping the old tree, and dispatcher generations prevent some old work from
+starting but do not prove that already-running futures, closures, vtables, typed values, or their
+drop glue have stopped executing.
+
+Leaking old values is not quiescence. Cancelling a future is not proof that its code and destructor
+have finished. Clearing one tree is not proof that all old code is unreachable.
+
+The same ownership problem exists without live code: Extension uninstall, Window/Workspace teardown,
+and replacement need to close entry gates, stop work, reject late results, and prove that an owner no
+longer has runtime residue.
+
+This ADR defines the engine-independent lifecycle primitives. ADR 0335 consumes them for Extension
+transactions. ADR 0337 consumes them for live-code transactions. Neither may redefine or weaken the
+safe-point or census contract.
+
+## Decision
+
+### 1. Classify every value that can carry user code
+
+Every runtime value that can execute, reference, or drop patch-domain code is a registered code
+carrier before it becomes externally reachable.
+
+Code-bearing includes more than closures. A value is code-bearing when it may contain or depend on:
+
+- a patch-domain function pointer or closure;
+- a trait-object or other patch-domain vtable;
+- a future, waker, callback, factory, or event handler;
+- a typed Rust value whose layout or methods come from patch-domain code;
+- patch-domain drop glue, including monomorphized generic destruction;
+- a static or thread-local value with mutable state or a destructor;
+- a raw pointer or reference into patch-domain storage;
+- a `TypeId` or type-erased value used beyond the active epoch;
+- any unknown carrier whose code-free status cannot be proven.
+
+Registration records:
+
+```text
+CarrierId
+CodeCarrierKind
+OwnerId
+CodeEpoch
+lifecycle state
+creation site/category diagnostics
+parent owner or scope, when applicable
+```
+
+Registration happens before publication. Unregistration happens only after the value is truly
+dropped and its drop implementation returns successfully. A drop panic leaves the carrier recorded
+and poisons the owner/epoch; it does not decrement the census optimistically.
+
+### 2. Use generational `OwnerId` and monotonic `CodeEpoch`
+
+`OwnerId` is a kernel-allocated generational identity for runtime, Extension, Entity/View, scope,
+and other lifecycle owners. An ID slot cannot be silently reused while a stale reference exists.
+
+`CodeEpoch` is a process-local, monotonically increasing code generation. It never wraps or reuses a
+value in one process. Overflow is restart-required.
+
+`CodeOrigin { owner, epoch }` is attached to every handler invocation, queue entry, timer, effect,
+task result, inbox message, platform completion, and external callback that can cause user code to
+run or a typed value to enter the runtime.
+
+Ingress validates both owner generation and epoch. Work from a closed owner or stale epoch fails
+closed before payload interpretation or user dispatch. Rejection remains required when the
+underlying OS operation could not be cancelled.
+
+### 3. Define a closed carrier taxonomy
+
+The runtime recognizes these carrier families:
+
+1. **Active execution** - handler calls, update closures, render calls, drop calls, and dispatch
+   stack frames currently executing user code.
+2. **Frame-local carriers** - advanced Elements, RenderOnce carriers, view render products before
+   code-free lowering, temporary closures, and frame-arena values.
+3. **Code registries** - generational handlers, factories, action callbacks, migration functions,
+   and Extension descriptors that reference executable code.
+4. **Typed state** - Entities, typed Resources, Extension state, and other epoch-local Rust values.
+5. **Async work** - Tasks, Subscriptions, futures, wakers, timers, worker jobs, and cancellation/drop
+   continuations.
+6. **External registrations** - OS/browser callbacks, file watchers, sockets, accessibility action
+   callbacks, and third-party library registrations.
+7. **Origin-bearing queues** - inbox entries, task results, effects, timer events, platform
+   completions, and wake-triggered work.
+8. **Code-free retained products** - sealed kernel data and stable generational IDs that may survive
+   normal frames but never contain user code.
+9. **Runtime-permanent kernel carriers** - audited framework work that may span epochs only when it
+   contains no user closure, future, typed value, vtable, or drop glue.
+
+Unknown categories are unsafe. They block owner closure and old-epoch zero rather than being counted
+as code-free by default.
+
+### 4. Seal the meaning of code-free
+
+A retained product is code-free only when all of its fields recursively consist of:
+
+- primitive data;
+- stable, generational kernel IDs;
+- geometry, input, semantics, scene, and other sealed kernel-owned values;
+- explicitly versioned byte buffers or code-free DTOs;
+- collections whose element and allocator/drop path are owned by the stable kernel rather than the
+  patch domain.
+
+There is no downstream-implementable `unsafe CodeFree` marker. The runtime uses sealed types,
+explicit lowering, or an audited allowlist so downstream code cannot assert that an arbitrary trait
+object or generic value is safe.
+
+A code-free product cannot contain a Rust callback, trait object, patch-domain generic container,
+typed `Any`, future, raw user pointer, patch-domain allocator ownership, or destructor-bearing user
+value. It refers to executable behavior only through generational registry IDs.
+
+### 5. Separate code registries from retained products
+
+Handlers, callbacks, factories, and migration functions live in owner/epoch code registries. The UI
+tree, focus/dispatch snapshots, hit-test products, layout/prepaint/paint caches, semantics products,
+scene chunks, queues, and diagnostics retain only code-free data plus stable registry IDs.
+
+Resolving an ID checks:
+
+- owner generation is active;
+- registry slot generation matches;
+- code epoch is current;
+- the requested handler/factory category matches;
+- the target scope/window/entity is still valid.
+
+Any mismatch fails closed and records structured diagnostics. It never falls back to an old callback
+or searches a retained subtree for a replacement.
+
+### 6. Treat frame-local code as an explicit lease
+
+A frame-local advanced Element or RenderOnce carrier that can execute patch-domain code holds a
+`CodeLease` for its owner and epoch. The lease closes when the value is lowered or dropped.
+
+Before a live-code safe point, the runtime must:
+
+- finish or abort the current render/layout/prepaint/paint/semantics/present transaction;
+- drop all frame-local user values;
+- clear frame arenas and temporary registries;
+- prove the frame-local carrier count is zero.
+
+No retained cache may keep the carrier alive under a code-free wrapper.
+
+### 7. Make Task and Subscription owner-bound
+
+`Task<T>` represents bounded asynchronous work with one owner and epoch. `Subscription` represents a
+longer-lived source whose registration and callback lifecycle are also owner/epoch bound.
+
+Both must provide:
+
+- cancellation request;
+- entry-gate closure so no new user callback starts;
+- completion acknowledgement proving the future/callback and its drop glue have finished;
+- origin-tagged results;
+- deterministic late-result rejection;
+- owner/category diagnostics and a bounded quiescence deadline.
+
+User or patchable work cannot detach into an unowned lifetime. Dropping a public handle does not
+silently detach it; ownership transfers only through a named owner API or cancellation begins.
+
+An OS operation that cannot be cancelled may continue behind a runtime-permanent, code-free kernel
+trampoline. Its eventual completion must be a code-free envelope. It cannot retain an old typed
+payload or defer old-epoch destruction until after patch apply.
+
+A runtime-permanent Task may cross epochs only if its future, closure, state, output, vtable, and
+drop path are entirely stable-kernel-owned. This is an audited exception, not a public escape hatch.
+
+### 8. Distinguish cancellation from quiescence
+
+Cancellation is a request. Quiescence is a proof.
+
+An owner is quiescent only after:
+
+- all Task and Subscription entry gates are closed;
+- each cancellable future acknowledges completion;
+- each external registration is removed or fenced by a code-free generation gate;
+- no active execution lease exists;
+- no old-origin queue entry can later re-enter typed/user dispatch;
+- all worker-owned user values and drop glue have completed.
+
+A non-cooperative worker, cancellation timeout, ambiguous external unregister, or missing
+acknowledgement prevents `QuiescenceProof`. The caller follows ADR 0335 or ADR 0337 recovery policy;
+this ADR never converts timeout into success.
+
+### 9. Define the UI/live-code safe point
+
+`LiveCodeSafePoint` is a runtime-private, non-forgeable capability. It proves only that the main UI
+runtime is at a transaction boundary where closure may begin:
+
+- event, command, handler, inbox, effect, timer, and completion dispatch depth is zero;
+- no Entity or Resource borrow/update transaction is active;
+- render, layout, prepaint, paint, semantics, renderer submission, and presentation ownership for
+  the current frame are settled;
+- all frame-local user carriers and epoch leases are dropped;
+- user dispatch is gated so new work cannot begin while closure proceeds;
+- the runtime coordinator owns the sole transition.
+
+A safe point does not prove background quiescence or old-epoch zero. Those are later, separate
+capabilities.
+
+### 10. Close, quiesce, snapshot, and drop in explicit order
+
+Owner teardown uses this engine-independent sequence:
+
+```text
+safe point
+-> Closing: close new-entry gates
+-> cancel Tasks and Subscriptions
+-> await QuiescenceProof
+-> snapshot only explicitly allowed code-free data
+-> unregister external sources
+-> reverse-topology drop typed state and code registries
+-> verify carrier ledger
+```
+
+The reverse topology is explicit: dependents and children drop before providers, scopes, and parent
+owners. Drop order cannot depend on HashMap iteration.
+
+Snapshot code runs under a restricted teardown lease. It may read the value being snapshotted and
+emit code-free data, but cannot spawn work, publish side effects, reopen an owner, or acquire an
+unrelated user-code lease.
+
+### 11. Issue old-epoch zero only from the ledger
+
+`OldEpochZeroProof` is runtime-private and can be constructed only after:
+
+- a valid safe point and quiescence proof were consumed;
+- all old-epoch typed state and code registries were dropped;
+- every carrier category for the old epoch reports zero;
+- all ingress paths reject the old epoch;
+- there is no unresolved drop panic or unknown carrier;
+- frame arenas, queues, timers, and external registrations pass their category-specific checks.
+
+The proof records epoch, owner/category counts, ledger revision, safe-point identity, and teardown
+transaction ID. It is single-use and invalidated by any new carrier registration.
+
+No tree reset, generation increment, leak, source scan, or absence of observed callbacks is a
+substitute for the ledger proof.
+
+### 12. Fail closed on stale and unknown work
+
+Stale handler IDs, owner generations, epochs, queue origins, scope IDs, or target IDs produce a
+typed rejection and diagnostics. They do not panic in ordinary operation, search for a compatible
+object, or invoke code through a stale pointer.
+
+Closing blocks new user leases. A false zero, ledger underflow, duplicate unregister, unknown carrier,
+drop panic, quiescence timeout, or category mismatch poisons the teardown transaction and prevents
+proof issuance.
+
+### 13. Keep static and TLS classification explicit
+
+Static and thread-local storage in the patch domain is a code carrier even when its source did not
+change in a particular patch. Runtime registration alone cannot reliably enumerate compiler- or
+linker-produced storage.
+
+ADR 0337 therefore requires artifact evidence and treats mutable, destructor-bearing, or unknown
+static/TLS storage as restart-only. This ADR supplies the carrier category and zero-proof invariant;
+it does not define the patch manifest or approve a storage class.
+
+## Retained-Zone Policy
+
+The normal retained zones include mounted UI structure, boundary/frame products, layout and hit-test
+indexes, focus/capture state, semantics data, scene products, renderer-facing descriptors, queues,
+and diagnostics.
+
+Each retained-zone type must be classified as one of:
+
+- sealed code-free data;
+- a stable generational ID into a code registry;
+- an epoch-local carrier that is explicitly dropped before safe point.
+
+An unclassified field blocks U9 migration. Normal paths must not scan `WindowFrame.instances`,
+cached subtrees, or retained parent pointers to reconstruct identity or membership; authoritative
+indexes and current frame products are required.
+
+## Supersession and Amendment
+
+This ADR supersedes old action-hook callback storage, Model/main-thread work portions, hot-reload
+reset safety, app-driver execution, cache-root closure retention, and hook-runtime ownership listed
+in metadata. ADRs 0334, 0335, 0337, and 0338 carry their authoring, Extension, patch policy, and host
+aspects.
+
+It amends:
+
+- ADR 0001: effects and completions become code-free, origin-tagged runtime queues.
+- ADR 0005: retained layout/input/focus mechanisms remain, but nodes cannot retain user code or
+  typed state.
+- ADR 0034: timers and frame scheduling remain; timer work is owner/epoch bound and late results
+  fail closed.
+- ADR 0141: Canvas is an advanced frame-local Element; retained paint state contains IDs/data only.
+- ADR 0159: diagnostics add owner/epoch/carrier census, scope/revision, Extension phase, lease, and
+  recovery fields while bundles remain code-free.
+- ADRs 0176-0178: liveness, windowed surfaces, and prepaint products remain, but normal membership
+  uses authoritative indexes and retained outputs are code-free.
+- ADR 0184: the public execution model converges on owner-bound Task/Subscription with cancellation
+  acknowledgement; patchable detach is forbidden.
+- ADR 0224: cached subtree products and observations are code-free and scan-free.
+- ADR 0312: Action IDs may be retained, while typed payloads are owner/epoch carriers with bounded
+  lifetime; only kernel data or bytes cross epochs.
+- ADR 0327: named frame phases and boundary products remain; Boundary identity is not Entity
+  identity, and every retained frame product obeys this ADR.
+
+## Consequences
+
+### Positive
+
+- Extension teardown and live-code patching share one provable lifecycle substrate.
+- Stale callbacks and late results fail closed through IDs rather than old pointers.
+- Retained UI and renderer optimizations can survive normal frames without owning user code.
+- Diagnostics can name the exact owner and carrier preventing teardown.
+- The runtime can distinguish safe point, cancellation, quiescence, and zero instead of conflating
+  them.
+
+### Costs
+
+- Every code-bearing allocation and external registration needs owner/epoch accounting.
+- Existing detached executor and retained callback conveniences must be deleted or redesigned.
+- Code-free lowering may require new DTOs and registries around currently embedded closures.
+- Drop panic and non-cooperative work become restart-level outcomes for callers.
+- The closed taxonomy and sealed code-free allowlist add implementation and review discipline.
+
+## Non-Goals
+
+This ADR does not define:
+
+- patch candidate transport or authentication;
+- a patch manifest, patch domain, root ABI, or static/TLS allowlist;
+- Subsecond adapter calls or session budgets;
+- Resource schema/migration policy beyond the lifecycle primitive;
+- Extension visibility/rollback policy;
+- the native supervisor or web reload mechanism.
+
+Those belong to ADRs 0335, 0337, and 0338.
+
+## Rejected Alternatives
+
+- **Increment a dispatcher generation and continue:** stops some future starts but does not join
+  running code or run its drop glue.
+- **Leak the old tree with `mem::forget`:** keeps old code reachable and makes zero unprovable.
+- **Trust cancellation without acknowledgement:** a future may still execute or drop after apply.
+- **Store closures in retained nodes behind `Arc`:** changes ownership syntax but not epoch lifetime.
+- **Let downstream types implement `CodeFree`:** permits unsound assertions about vtables, generic
+  drop paths, and hidden pointers.
+- **Treat an empty queue as old-epoch zero:** ignores active execution, typed state, workers,
+  registries, external callbacks, statics, and TLS.
+- **Detach user tasks and reject only their results:** the detached future and destructor can still
+  execute old code even if output is ignored.
+
+## Required Evidence and Gates
+
+Implementation remains `Not implemented` until all of these pass:
+
+- carrier canaries for every taxonomy category and a category-complete census fixture;
+- sealed code-free compile tests and negative tests for closures, trait objects, typed `Any`, user
+  drop glue, patch-domain generic storage, and raw pointers;
+- owner/slot generation and ABA/stale-ID tests;
+- Closing entry-gate races across handlers, Entity updates, timers, queues, and renderer frame
+  phases;
+- Task/Subscription cancellation, acknowledgement, timeout, late result, and non-cooperative worker
+  tests;
+- external registration fencing and stale platform completion tests;
+- reverse-topology teardown, drop panic, ledger underflow, duplicate unregister, and false-zero
+  failure injection;
+- safe-point tests proving zero dispatch depth, zero frame leases, no active borrow, and settled
+  presentation ownership;
+- source/type policy gates proving retained products and normal queues contain no patch-domain code;
+- warmed 10k identity/membership tests with zero parent-repair or retained-subtree scans;
+- diagnostics that report owner, epoch, carrier kind, count, creation category, deadline, and
+  recovery decision without serializing application payloads.
+
+## Current Evidence Requiring Replacement
+
+- Current hotpatch worker/apply path:
+  `crates/fret-launch/src/runner/desktop/runner/hotpatch.rs`
+- Current runner reset ordering:
+  `crates/fret-launch/src/runner/desktop/runner/mod.rs`
+- Current example reset/leak path: `apps/fret-examples/src/hotpatch.rs`
+- Current execution surface: `crates/fret-runtime/src/execution.rs` and
+  `ecosystem/fret-executor/src/lib.rs`
+- Current element/callback storage: `crates/fret-ui/src/element.rs` and
+  `crates/fret-ui/src/elements/runtime.rs`

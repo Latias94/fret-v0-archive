@@ -1,6 +1,19 @@
 # ADR 0092: Crate Structure (Core / Backends / Apps)
 
-Status: Accepted
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "superseded",
+  "superseded_by": [
+    "0338"
+  ]
+}
+-->
+
+vNext supersession note (2026-07-12): ADR 0338 is the active package responsibility and release
+topology. The crate structure below is retained only as historical context.
+
+Status: Superseded
 
 ## Context
 

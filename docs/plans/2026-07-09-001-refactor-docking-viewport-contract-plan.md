@@ -6,6 +6,10 @@ artifact_contract: ce-unified-plan/v1
 artifact_readiness: implementation-ready
 product_contract_source: ce-plan-bootstrap
 execution: code
+artifact_role: historical
+superseded_by: docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md
+replacement: docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md
+status_note: "Historical viewport-contract evidence; U21 preserves behavior while replacing old host/runtime integration."
 ---
 
 # Docking Viewport Contract Refactor - Plan

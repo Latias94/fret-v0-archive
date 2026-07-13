@@ -1,5 +1,19 @@
 # ADR 0086: Models Are Main-Thread Only (`!Send`/`!Sync`)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "superseded",
+  "superseded_by": [
+    "0334",
+    "0336"
+  ]
+}
+-->
+
+vNext supersession note (2026-07-12): ADRs 0334 and 0336 replace Model-specific main-thread rules
+with Entity ownership and explicit owner/epoch code-carrier lifetimes. The text below is historical.
+
 
 ## Upstream references (non-normative)
 
@@ -9,7 +23,7 @@ Upstream sources:
 - Zed: https://github.com/zed-industries/zed
 
 See `docs/repo-ref.md` for the optional local snapshot policy and pinned SHAs.
-Status: Accepted
+Status: Superseded
 
 ## Context
 

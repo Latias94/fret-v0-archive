@@ -1,5 +1,18 @@
 # ADR 0177: Retained Windowed Surface Hosts (Sliver-Style, GPUI/Flutter-Aligned)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0336"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0336 preserves windowed-surface behavior but requires
+code-free retained host products, stable registry IDs, and scan-free membership. This vNext
+amendment is not implemented yet.
+
 
 ## Upstream references (non-normative)
 

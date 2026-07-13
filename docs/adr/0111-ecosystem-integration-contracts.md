@@ -1,5 +1,21 @@
 # ADR 0111: Ecosystem Integration Contracts (Commands / Theme / Resources)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "superseded",
+  "superseded_by": [
+    "0335",
+    "0336",
+    "0338"
+  ]
+}
+-->
+
+vNext supersession note (2026-07-12): ADRs 0335, 0336, and 0338 replace imperative ecosystem
+installation with attributable Extensions, owned work, and the vNext package topology. The text
+below is historical context.
+
 
 ## Upstream references (non-normative)
 
@@ -9,7 +25,7 @@ Upstream sources:
 - Zed: https://github.com/zed-industries/zed
 
 See `docs/repo-ref.md` for the optional local snapshot policy and pinned SHAs.
-Status: Accepted
+Status: Superseded
 
 ## Context
 
@@ -184,4 +200,3 @@ As these stabilize, we can tighten this ADR into a more prescriptive guide and/o
 - Editor project assets (out of scope): `docs/adr/0026-asset-database-and-import-pipeline.md`
 - Action hooks registries: `docs/adr/0074-component-owned-interaction-policy-and-runtime-action-hooks.md`
 - Dev hotpatch boundaries: `docs/adr/0105-dev-hotpatch-subsecond-and-hot-reload-safety.md`
-

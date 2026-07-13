@@ -1,5 +1,18 @@
 # ADR 0066: `fret-ui` Runtime Contract Surface (Tailwind primitives + shadcn components)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0338"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0338 preserves `fret-ui` as mechanism-only, redistributes
+headless/primitives/recipe ownership, and deletes the `fret-ui-kit` aggregate. This vNext amendment
+is not implemented yet.
+
 Status: Accepted
 
 ## Context

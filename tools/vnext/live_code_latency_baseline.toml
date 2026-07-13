@@ -1,0 +1,154 @@
+schema_version = 1
+kind = "fret-vnext-live-code-latency-baseline"
+baseline_commit = "2d35b5e84ca5b4a000ac45d8379b7f615797f42a"
+contract_adr = "docs/adr/0337-transactional-live-code-patching.md"
+recorded_date = "2026-07-12"
+measurement_status = "blocked-display-asleep"
+
+[current_public_loop]
+mode = "supervised-rebuild-restart"
+watch_owner = "crates/fretboard/src/dev/native.rs"
+watch_strategy = "workspace-poll"
+default_poll_interval_ms = 800
+active_probe_poll_interval_ms = 10
+change_action = "terminate-child-build-and-spawn-replacement"
+first_frame_probe = "crates/fret-launch/src/runner/desktop/runner/committed_frame_probe.rs"
+first_frame_probe_status = "implemented-awaiting-valid-display"
+committed_frame_signal_status = "implemented-awaiting-valid-display"
+present_call = "crates/fret-launch/src/runner/desktop/runner/window_redraw_present_finish.rs"
+commit_hook = "crates/fret-launch/src/runner/desktop/runner/scheduling_diagnostics.rs"
+notes = "The committed-frame probe is wired after SurfaceTexture::present() and frame bookkeeping. The first smoke was right-censored because the host display was asleep; no latency numbers are accepted until an awake-display run completes."
+
+[measurement_contract]
+clock = "single-harness-monotonic-clock"
+start = "Return from the atomic rename that completes the controlled source save."
+end = "For committed samples, parent observation before its monotonic deadline of the matching run_id terminal artifact emitted only after SurfaceTexture::present() returns and Fret commits that presented frame_id."
+right_censor_end = "For censored samples, the parent monotonic deadline or observed watch-process exit atomically publishes the matching terminal artifact."
+end_excludes = ["display-scanout", "GPU-completion", "render-entry", "queue-submit-only"]
+fixture_workspace = "isolated-controlled-workspace"
+edit_method = "atomic-rename"
+run_correlation = "parent-assigned-monotonic-run-id-validated-by-fretboard"
+sample_order = "serial-one-edit-one-matching-run-id"
+edit_values = "alternate-two-values-to-prevent-no-op-builds"
+corpus_model = "Pre-vNext application-tip source-shape proxies. They characterize the public supervisor; they are not evidence that vNext RenderOnce, View, handler, or Extension APIs are implemented. U11 must rerun the same IDs against the final public API before any R33 comparison."
+fixed_attempts = true
+censored_attempts_invalidate_campaign = true
+receipt_overhead = "parent-monotonic-receipt-of-the-known-terminal-path-before-decoding; active probes poll at 10 ms and never scan the artifact directory"
+terminal_timeout_owner = "parent-harness-atomically-publishes-a-correlated-right-censor"
+deadline_race_policy = "A parent deadline that loses the terminal-artifact race fails the campaign closed and preserves the competing raw artifact."
+warmup_samples = 3
+minimum_valid_samples_per_corpus = 30
+timeout_ms = 240000
+preserve_censored_samples = true
+
+[environment_contract]
+capture_status = "implemented"
+formal_campaign_requires = [
+  "git_dirty=false",
+  "awake online display for native committed-frame presentation",
+  "observed power mode",
+]
+required_fields = [
+  "git_sha",
+  "git_dirty",
+  "os",
+  "arch",
+  "target_triple",
+  "cpu",
+  "memory_bytes",
+  "rustc_version",
+  "cargo_version",
+  "linker",
+  "profile",
+  "power_mode",
+  "display_state",
+  "display_assertions",
+  "probe_version",
+  "corpus_source_sha256",
+  "fixture_evidence_sha256",
+  "evidence_file_sha256",
+  "git_status_sha256",
+  "git_staged_diff_sha256",
+  "git_worktree_diff_sha256",
+  "public_watch_command",
+  "poll_interval_ms",
+]
+
+[sample_schema]
+valid_required_fields = [
+  "corpus_id",
+  "iteration",
+  "run_id",
+  "child_pid",
+  "committed_frame_id",
+  "frame_id",
+  "target",
+  "profile",
+  "save_monotonic_ns",
+  "ack_observed_monotonic_ns",
+  "latency_ns",
+  "executable_fingerprint",
+]
+censored_required_fields = [
+  "corpus_id",
+  "iteration",
+  "run_id",
+  "save_monotonic_ns",
+  "deadline_monotonic_ns",
+  "reason",
+  "build_exit_code",
+]
+censored_reasons = [
+  "build_process_failed",
+  "build_failed",
+  "built_executable_missing",
+  "child_spawn_failed",
+  "invalid_committed_frame_ack",
+  "harness_timeout",
+  "present_timeout",
+  "source_changed_before_build",
+  "source_changed_before_spawn",
+  "superseded_by_new_save",
+  "watch_process_exited",
+  "child_exit_before_commit",
+]
+
+[[corpora]]
+id = "render-once-body-edit"
+status = "ready-for-awake-display-campaign"
+patch_domain = "application-tip"
+
+[[corpora]]
+id = "view-body-edit"
+status = "ready-for-awake-display-campaign"
+patch_domain = "application-tip"
+
+[[corpora]]
+id = "handler-body-edit"
+status = "ready-for-awake-display-campaign"
+patch_domain = "application-tip"
+
+[[corpora]]
+id = "extension-registration-edit"
+status = "ready-for-awake-display-campaign"
+patch_domain = "application-tip"
+
+[results.supervised_restart]
+status = "unmeasured"
+reason = "The committed-frame probe exists and the first smoke was run, but the host display was asleep and every sample was right-censored as occluded; no numbers are accepted until the display is awake."
+valid_samples = []
+censored_samples = []
+
+[results.subsecond_patch]
+status = "not-implemented"
+reason = "The current worker-thread apply/reset path does not satisfy ADR 0336 or ADR 0337 and is not eligible for latency comparison."
+valid_samples = []
+censored_samples = []
+
+[default_enablement_gate]
+status = "not-evaluable"
+comparison = "paired-same-machine-same-corpus-same-profile"
+p50_patch_to_restart_ratio_max = 0.60
+p95_patch_to_restart_ratio_max = 0.75
+require_all_censored_samples = true
+decision = "Keep Subsecond disabled until both modes have auditable raw samples and both ratio gates pass."

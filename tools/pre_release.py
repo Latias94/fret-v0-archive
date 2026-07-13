@@ -4,10 +4,15 @@
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+
+COMMIT_SHA_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
+MECHANISM_BASELINE_PATH = "tools/vnext/mechanism_baseline.toml"
 
 
 def _repo_root() -> Path:
@@ -21,8 +26,64 @@ def _run_checked(name: str, argv: list[str]) -> None:
         raise SystemExit(f"Step failed: {name} (exit code: {proc.returncode})")
 
 
+def _resolve_compare_ref(repo_root: Path, compare_ref: str) -> str:
+    compare_ref = compare_ref.strip()
+    if not compare_ref or set(compare_ref) == {"0"}:
+        raise SystemExit("comparison ref is required and cannot be all zeros")
+
+    proc = subprocess.run(
+        ["git", "rev-parse", "--verify", f"{compare_ref}^{{commit}}"],
+        cwd=repo_root,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    resolved = proc.stdout.strip()
+    if proc.returncode != 0 or not resolved:
+        detail = proc.stderr.strip()
+        suffix = f": {detail}" if detail else ""
+        raise SystemExit(f"comparison ref is unavailable: {compare_ref}{suffix}")
+    if COMMIT_SHA_RE.fullmatch(resolved) is None:
+        raise SystemExit(
+            f"comparison ref did not resolve to a commit SHA: {compare_ref}"
+        )
+    return resolved
+
+
+def _path_exists_at_ref(repo_root: Path, commit_sha: str, relative_path: str) -> bool:
+    proc = subprocess.run(
+        ["git", "ls-tree", "--name-only", commit_sha, "--", relative_path],
+        cwd=repo_root,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        detail = proc.stderr.strip()
+        suffix = f": {detail}" if detail else ""
+        raise SystemExit(f"comparison tree is unavailable at {commit_sha}{suffix}")
+
+    entries = [line for line in proc.stdout.splitlines() if line]
+    if not entries:
+        return False
+    if entries != [relative_path]:
+        raise SystemExit(
+            "comparison tree returned an unexpected path while probing "
+            f"{relative_path}: {entries!r}"
+        )
+    return True
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--compare-ref",
+        required=True,
+        help=(
+            "Git ref used by comparison-controlled architecture gates; it must resolve "
+            "to an available commit"
+        ),
+    )
     parser.add_argument("--skip-fmt", action="store_true")
     parser.add_argument("--skip-clippy", action="store_true")
     parser.add_argument("--skip-nextest", action="store_true")
@@ -46,7 +107,101 @@ def main(argv: list[str]) -> int:
 
     repo_root = _repo_root()
     py = sys.executable
+    compare_ref = _resolve_compare_ref(repo_root, args.compare_ref)
+    nextest_available = shutil.which("cargo-nextest") is not None
+    mechanism_baseline_exists = _path_exists_at_ref(
+        repo_root,
+        compare_ref,
+        MECHANISM_BASELINE_PATH,
+    )
 
+    _run_checked(
+        "ADR supersession checker tests",
+        [py, str(repo_root / "tools/test_check_adr_supersession.py")],
+    )
+    _run_checked(
+        "Layering checker tests",
+        [py, str(repo_root / "tools/test_check_layering.py")],
+    )
+    _run_checked(
+        "Surface policy checker tests",
+        [py, str(repo_root / "tools/test_check_surface_policy.py")],
+    )
+    _run_checked(
+        "Legacy surface policy checker tests",
+        [py, str(repo_root / "tools/test_legacy_surface_policy.py")],
+    )
+    _run_checked(
+        "vNext topology checker tests",
+        [py, str(repo_root / "tools/test_check_vnext_topology.py")],
+    )
+    _run_checked(
+        "vNext topology ledger tests",
+        [py, str(repo_root / "tools/test_vnext_topology_ledger.py")],
+    )
+    _run_checked(
+        "vNext topology workspace projection tests",
+        [py, str(repo_root / "tools/test_vnext_topology_workspace.py")],
+    )
+    _run_checked(
+        "vNext topology reference scanning tests",
+        [py, str(repo_root / "tools/test_vnext_topology_references.py")],
+    )
+    _run_checked(
+        "vNext mechanism manifest contract tests",
+        [
+            py,
+            str(repo_root / "tools/test_vnext_mechanism_manifest_contract.py"),
+        ],
+    )
+    _run_checked(
+        "vNext mechanism snapshot tests",
+        [py, str(repo_root / "tools/test_vnext_mechanism_snapshots.py")],
+    )
+    _run_checked(
+        "vNext mechanism Rust discovery tests",
+        [py, str(repo_root / "tools/test_vnext_mechanism_rust_tests.py")],
+    )
+    _run_checked(
+        "vNext mechanism checker fact tests",
+        [py, str(repo_root / "tools/test_vnext_mechanism_checker.py")],
+    )
+    _run_checked(
+        "vNext mechanism baseline checker tests",
+        [py, str(repo_root / "tools/test_check_vnext_mechanism_baseline.py")],
+    )
+    _run_checked(
+        "vNext mechanism oracle generator tests",
+        [py, str(repo_root / "tools/test_generate_vnext_mechanism_oracles.py")],
+    )
+    _run_checked(
+        "vNext live-code latency protocol tests",
+        [py, str(repo_root / "tools/test_vnext_live_code_protocol.py")],
+    )
+    _run_checked(
+        "vNext live-code latency artifact tests",
+        [py, str(repo_root / "tools/test_vnext_live_code_artifacts.py")],
+    )
+    _run_checked(
+        "vNext live-code latency environment tests",
+        [py, str(repo_root / "tools/test_vnext_live_code_environment.py")],
+    )
+    _run_checked(
+        "vNext live-code latency runner tests",
+        [py, str(repo_root / "tools/test_vnext_live_code_runner.py")],
+    )
+    _run_checked(
+        "vNext live-code latency CLI harness tests",
+        [py, str(repo_root / "tools/test_measure_vnext_live_code_latency.py")],
+    )
+    _run_checked(
+        "Consumption profile checker tests",
+        [py, str(repo_root / "tools/test_check_consumption_profiles.py")],
+    )
+    _run_checked(
+        "vNext CI wiring tests",
+        [py, str(repo_root / "tools/test_vnext_ci_wiring.py")],
+    )
     _run_checked(
         "Workstream catalog integrity",
         [py, str(repo_root / "tools/check_workstream_catalog.py")],
@@ -56,12 +211,36 @@ def main(argv: list[str]) -> int:
         [py, str(repo_root / "tools/check_adr_numbers.py")],
     )
     _run_checked(
+        "ADR supersession graph",
+        [py, str(repo_root / "tools/check_adr_supersession.py")],
+    )
+    _run_checked(
+        "vNext package topology",
+        [py, str(repo_root / "tools/check_vnext_topology.py")],
+    )
+    mechanism_args = [
+        py,
+        str(repo_root / "tools/check_vnext_mechanism_baseline.py"),
+        "--compare-ref",
+        compare_ref,
+    ]
+    if not mechanism_baseline_exists:
+        mechanism_args.append("--initial-baseline")
+    if not args.skip_nextest and nextest_available:
+        mechanism_args.append("--verify-compiled-inventory")
+    _run_checked("vNext mechanism baseline", mechanism_args)
+    _run_checked(
         "Workspace layering policy",
         [py, str(repo_root / "tools/check_layering.py")],
     )
     _run_checked(
         "Surface responsibility policy",
-        [py, str(repo_root / "tools/check_surface_policy.py")],
+        [
+            py,
+            str(repo_root / "tools/check_surface_policy.py"),
+            "--compare-ref",
+            compare_ref,
+        ],
     )
     _run_checked(
         "Consumption profiles",
@@ -208,13 +387,19 @@ def main(argv: list[str]) -> int:
         )
 
     if not args.skip_nextest:
-        if shutil.which("cargo-nextest") is None:
+        if not nextest_available:
             print(
                 "[pre-release] warning: cargo-nextest is not installed; falling back to cargo test --workspace"
             )
-            _run_checked("cargo test --workspace", ["cargo", "test", "--workspace"])
+            _run_checked(
+                "cargo test --workspace",
+                ["cargo", "test", "--workspace", "--no-fail-fast"],
+            )
         else:
-            _run_checked("cargo nextest run", ["cargo", "nextest", "run"])
+            _run_checked(
+                "cargo nextest run --workspace",
+                ["cargo", "nextest", "run", "--workspace", "--no-fail-fast"],
+            )
 
     print("[pre-release] done")
     return 0

@@ -6,7 +6,7 @@ pub(super) fn commit_presented_frame_for_window(
     app: &mut App,
     frame_id: &mut FrameId,
     window: fret_core::AppWindowId,
-) {
+) -> FrameId {
     scheduling::commit_presented_frame_and_then(frame_id, |committed_frame_id| {
         app.set_frame_id(committed_frame_id);
         app.with_global_mut_untracked(
@@ -15,7 +15,20 @@ pub(super) fn commit_presented_frame_for_window(
                 store.record_present(window, committed_frame_id);
             },
         );
-    });
+    })
+}
+
+pub(super) fn commit_present_outcome_for_window(
+    app: &mut App,
+    frame_id: &mut FrameId,
+    window: fret_core::AppWindowId,
+    outcome: super::window_redraw_present_submit::PresentSubmitOutcome,
+) -> Option<FrameId> {
+    let super::window_redraw_present_submit::PresentSubmitOutcome::Presented = outcome else {
+        return None;
+    };
+
+    Some(commit_presented_frame_for_window(app, frame_id, window))
 }
 
 impl<D: WinitAppDriver> WinitRunner<D> {
@@ -79,5 +92,61 @@ impl<D: WinitAppDriver> WinitRunner<D> {
                 fret_runtime::RunnerFrameDriveReason::AboutToWaitRaf,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use slotmap::KeyData;
+
+    use super::*;
+    use crate::runner::desktop::runner::window_redraw_present_submit::PresentSubmitOutcome;
+
+    #[test]
+    fn offscreen_fallback_does_not_commit_a_presented_frame() {
+        let mut app = App::new();
+        let mut frame_id = FrameId::default();
+        let window = fret_core::AppWindowId::from(KeyData::from_ffi(17));
+
+        let committed = commit_present_outcome_for_window(
+            &mut app,
+            &mut frame_id,
+            window,
+            PresentSubmitOutcome::OffscreenFallback,
+        );
+
+        assert_eq!(committed, None);
+        assert_eq!(frame_id, FrameId::default());
+        assert_eq!(app.frame_id(), FrameId::default());
+        assert!(
+            app.global::<fret_runtime::RunnerPresentDiagnosticsStore>()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn presented_outcome_updates_the_store_before_returning_commit_data() {
+        let mut app = App::new();
+        let mut frame_id = FrameId::default();
+        let window = fret_core::AppWindowId::from(KeyData::from_ffi(23));
+
+        let committed = commit_present_outcome_for_window(
+            &mut app,
+            &mut frame_id,
+            window,
+            PresentSubmitOutcome::Presented,
+        )
+        .expect("presented frame must commit");
+
+        assert_eq!(committed, FrameId(1));
+        assert_eq!(frame_id, FrameId(1));
+        assert_eq!(app.frame_id(), FrameId(1));
+        let snapshot = app
+            .global::<fret_runtime::RunnerPresentDiagnosticsStore>()
+            .expect("present diagnostics store must exist")
+            .window_snapshot(window)
+            .expect("present diagnostics must be recorded before return");
+        assert_eq!(snapshot.present_count, 1);
+        assert_eq!(snapshot.last_present_frame_id, 1);
     }
 }

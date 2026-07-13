@@ -3290,6 +3290,7 @@ dependencies = [
  "fret-icons-generator",
  "serde",
  "serde_json",
+ "sha2",
  "ureq",
  "usvg",
 ]

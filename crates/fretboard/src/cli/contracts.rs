@@ -206,6 +206,10 @@ mod tests {
             "--bin",
             "todo_demo",
             "--watch",
+            "--watch-probe-dir",
+            ".fret/watch-probe",
+            "--watch-probe-timeout-ms",
+            "90000",
             "--",
             "--help",
         ])
@@ -222,6 +226,11 @@ mod tests {
         assert_eq!(args.bin.as_deref(), Some("todo_demo"));
         assert!(!args.no_strict_runtime);
         assert!(args.watch);
+        assert_eq!(
+            args.watch_probe_dir.as_deref(),
+            Some(std::path::Path::new(".fret/watch-probe"))
+        );
+        assert_eq!(args.watch_probe_timeout_ms, 90_000);
         assert_eq!(args.passthrough, vec!["--help"]);
     }
 

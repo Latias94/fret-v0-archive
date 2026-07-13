@@ -1,6 +1,6 @@
 # Workstreams
 
-Catalog updated: 2026-06-15
+Catalog updated: 2026-07-12
 Directory layout last reorganized: 2026-03-12
 Date fields in this index are resolved from git history. For files moved during the 2026-03-12
 reorganization, the historical tracked path was followed back to the pre-reorg location.
@@ -18,7 +18,7 @@ current sequencing and active cross-workstream stance, start with:
 ## Layout Snapshot
 
 - Reorganized into dedicated workstream directories on 2026-03-12.
-- Dedicated directories: 543
+- Dedicated directories: 544
 - Standalone markdown files: 47 (see `docs/workstreams/standalone/README.md`)
 - Top-level markdown files in `docs/workstreams/`: `README.md` only
 
@@ -60,6 +60,20 @@ note, the markdown authority wins and the state file should be refreshed.
 Format note:
 
 - `docs/workstreams/standalone/workstream-state-v1.md`
+
+## Current Cross-Workstream Priority
+
+The active cross-cutting execution lane is:
+
+- `docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json`
+- `docs/workstreams/fret-vnext-architecture-refactor-v1/DESIGN.md`
+- `docs/workstreams/fret-vnext-architecture-refactor-v1/TODO.md`
+- `docs/workstreams/fret-vnext-architecture-refactor-v1/MILESTONES.md`
+- `docs/workstreams/fret-vnext-architecture-refactor-v1/EVIDENCE_AND_GATES.md`
+
+This lane replaces the repository-wide execution priority, not the historical evidence inside
+closed workstreams. Work it in the authoritative vNext plan's dependency order; do not reopen old
+architecture or IMUI fearless lanes for the same scope.
 
 ## Historical Status Note Rule
 
@@ -2074,6 +2088,7 @@ Rule:
 - `docs/workstreams/fret-node-style-skinning-v3/` — first 2026-03-02, latest 2026-03-02, 6 markdown docs
 - `docs/workstreams/fret-ui-kit-taxonomy-boundaries-v1/` — first n/a, latest n/a, 5 markdown docs (active follow-on for making `fret-ui-kit` owner categories explicit across style, headless engines, primitives, declarative adapters, IMUI helpers, and recipes; includes `WORKSTREAM.json`)
 - `docs/workstreams/fret-ui-layout-architecture-audit-v1/` — first n/a, latest n/a, 8 markdown docs (closed audit lane that kept the current clean-geometry model, extracted proof helpers to `tree/layout/clean_geometry.rs`, and split retained layout orchestration follow-on work; includes `WORKSTREAM.json`)
+- `docs/workstreams/fret-vnext-architecture-refactor-v1/` — first n/a, latest n/a, 6 markdown docs (active cross-workstream lane for the contract-first vNext authoring, state, extension, code-lifetime, host, crate-topology, migration, deletion, and coherent registry-release replacement; includes `WORKSTREAM.json`)
 - `docs/workstreams/genui-json-render-v1/` — first 2026-02-14, latest 2026-03-02, 3 markdown docs
 - `docs/workstreams/generated-icon-presentation-defaults-v1/` — first n/a, latest n/a, 8 markdown docs (closed closeout record for explicit versioned `OriginalColors` vs `Mask` defaults in generated/imported icon packs without reopening acquisition or runtime icon contracts)
 - `docs/workstreams/grid-track-and-slot-placement-parity-v1/` — first 2026-04-07, latest 2026-04-07, 4 markdown docs

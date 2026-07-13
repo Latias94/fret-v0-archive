@@ -1,6 +1,21 @@
 # ADR 0308: View Authoring Runtime and Hooks (v1)
 
-Status: Accepted
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "superseded",
+  "superseded_by": [
+    "0334",
+    "0336",
+    "0338"
+  ]
+}
+-->
+
+vNext supersession note (2026-07-12): ADRs 0334, 0336, and 0338 replace AppUi/hooks, retained code
+ownership, and host-generic package placement. The text below is preserved as migration history.
+
+Status: Superseded
 
 ## Context
 

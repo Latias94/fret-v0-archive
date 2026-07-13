@@ -1,5 +1,18 @@
 # ADR 0141: Declarative Canvas Element and Painter (Resource-Hosted Custom Draw)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0336"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0336 constrains Canvas to a frame-local code carrier and
+requires retained paint products to contain only sealed data or stable IDs. This vNext amendment is
+not implemented yet.
+
 
 ## Upstream references (non-normative)
 

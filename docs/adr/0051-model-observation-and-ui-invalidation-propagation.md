@@ -1,5 +1,19 @@
 # ADR 0051: Model Observation and UI Invalidation Propagation (P0)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "superseded",
+  "superseded_by": [
+    "0334",
+    "0335"
+  ]
+}
+-->
+
+vNext supersession note (2026-07-12): ADRs 0334 and 0335 replace Model/global observation with
+per-Entity and resolved Resource-slot observation. The historical mechanics below remain readable.
+
 
 ## Upstream references (non-normative)
 
@@ -11,7 +25,7 @@ Upstream sources:
 - Zed: https://github.com/zed-industries/zed
 
 See `docs/repo-ref.md` for the optional local snapshot policy and pinned SHAs.
-Status: Accepted
+Status: Superseded
 Scope: UI runtime contract (`fret-ui`) + app model store integration (`fret-app`)
 
 ## Context

@@ -1,5 +1,18 @@
 # ADR 0112: UiAssets Facade and Golden-Path Wiring (Images / SVGs)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0335"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0335 moves UI asset caches into scoped Resources installed
+through Extensions while renderer handles remain code-free IDs. This vNext amendment is not
+implemented yet.
+
 
 ## Upstream references (non-normative)
 

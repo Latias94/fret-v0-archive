@@ -1,5 +1,21 @@
 # ADR 0105: Dev Hotpatch (Subsecond) Integration and Hot-Reload Safety Rules
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "superseded",
+  "superseded_by": [
+    "0336",
+    "0337",
+    "0338"
+  ]
+}
+-->
+
+vNext supersession note (2026-07-12): ADRs 0336-0338 replace direct apply/reset with explicit code
+ownership, an authenticated irreversible patch transaction, and isolated host/adapter boundaries.
+The implementation history below remains useful evidence, not current policy.
+
 
 ## Upstream references (non-normative)
 
@@ -9,7 +25,7 @@ Upstream sources:
 - Dioxus: https://github.com/DioxusLabs/dioxus
 
 See `docs/repo-ref.md` for the optional local snapshot policy and pinned SHAs.
-Status: Accepted
+Status: Superseded
 
 ## Context
 

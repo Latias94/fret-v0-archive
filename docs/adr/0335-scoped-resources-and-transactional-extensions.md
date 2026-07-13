@@ -1,0 +1,404 @@
+# ADR 0335: Scoped Resources and Transactional Extensions
+
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "accepted-vnext-contract-freeze",
+  "alignment": "not-implemented",
+  "vnext_contract_domains": [
+    "scoped-resources",
+    "transactional-extensions"
+  ],
+  "supersedes": [
+    "0016",
+    "0031",
+    "0051",
+    "0111",
+    "0187",
+    "0223",
+    "0319"
+  ],
+  "amends": [
+    "0013",
+    "0065",
+    "0112",
+    "0326"
+  ]
+}
+-->
+
+Status: Accepted (vNext contract freeze)
+
+Alignment: Not implemented
+
+Date: 2026-07-12
+
+Decision owner: scoped ambient/shared state, Resource observation and migration, Extension manifests,
+ExtensionPoints, contribution ownership, and install/replace/uninstall visibility.
+
+## Context
+
+Fret currently has three global-extension stories:
+
+- raw TypeId-indexed globals in the application container;
+- app-owned Plugins whose registrar can reach mutable application state;
+- ecosystem installers and bootstrap callbacks that mutate registries, services, and assets
+  directly.
+
+State is similarly split among Model handles, LocalState, raw globals, typed service registries,
+and element-local storage. These paths do not express App/Workspace/Window lifetime, do not provide
+one deterministic override rule, and cannot reliably attribute every handler, task, menu, panel,
+or service to the extension that installed it.
+
+That ambiguity is already costly for ordinary teardown and replacement. It is unsafe for structural
+live-code rebuilds because a typed global, callback, future, or drop implementation can keep old
+code reachable after the runtime believes an extension was removed.
+
+vNext separates two concepts:
+
+- `Entity<T>` is independently owned dynamic identity under ADR 0334.
+- `Resource` is a stable key resolved through an explicit lifetime scope.
+
+It also replaces Plugin/install hooks with an inert, attributable Extension contribution graph.
+
+## Decision
+
+### 1. Define three distinct generational Resource scopes
+
+The runtime provides these scope kinds:
+
+- **App**: process/runtime-wide services and shared state.
+- **Workspace**: state shared by a connected set of windows and workspace-owned Entities.
+- **Window**: state and services bound to one target window lifetime.
+
+Every scope has a generational `ScopeId`, an owner, an open/closing/closed lifecycle, and explicit
+parent/attachment edges.
+
+A Window may attach to one Workspace, move to another Workspace, or detach while remaining alive.
+Window lifetime and Workspace lifetime do not collapse into one another. The default resolution
+chain is:
+
+```text
+Window -> attached Workspace, when present -> App
+```
+
+A detached Window resolves Window then App. A Workspace resolves Workspace then App. App resolves
+only App.
+
+Rebinding a Window invalidates only consumers whose resolved Resource slot changes. It does not
+recreate unrelated Entities or mutate the Workspace lifetime.
+
+Scope teardown is descendants-first and deterministic. Window descendants close before the
+Window scope; Workspace-attached Windows and child scopes close or detach according to an explicit
+teardown plan before Workspace Resources drop; App closes last.
+
+### 2. Give every Resource stable identity and schema metadata
+
+A Resource declaration has a stable, versioned identity independent of Rust type identity:
+
+```text
+ResourceId
+schema name and version
+allowed scope kinds
+snapshot/migration policy
+provider owner
+slot revision
+```
+
+`ResourceId` names a scoped slot, not an independently reference-counted value. Multiple values of
+the same Rust type require distinct stable Resource declarations or Entities; the type alone never
+selects durable identity.
+
+`TypeId` may be used as an active-epoch implementation index after a Resource declaration is
+resolved. It cannot appear in snapshots, persistence, wire data, stable diagnostics correlation,
+or cross-epoch matching.
+
+Each installed slot records:
+
+- its `ResourceId` and schema version;
+- the exact `ScopeId` and scope generation;
+- the owning Extension or runtime owner;
+- a monotonically increasing revision;
+- the current epoch-local typed value;
+- its migration capability and code-carrier ledger entry under ADR 0336.
+
+### 3. Separate required and optional lookup
+
+Required Resource lookup returns a typed value or a structured missing/closed/schema error. It does
+not silently synthesize a default.
+
+Optional lookup returns absence when no eligible slot exists. Absence is itself an observed
+resolution outcome so installing or removing the nearest eligible provider invalidates consumers
+that previously observed absence.
+
+Lookup records the resolved `(ResourceId, ScopeId, scope generation, slot revision)` against the
+enclosing Entity/View render transaction. A nearer override invalidates only observations whose
+resolution changes; mutation of one slot invalidates only observations of that slot/revision.
+
+Nested RenderOnce components record against the enclosing Entity transaction as required by ADR
+0334. Resource lookup never gives a stateless component a hidden identity.
+
+### 4. Make Resource mutation one checked transaction
+
+Resource mutation occurs through a scope-aware update capability. The runtime:
+
+1. resolves and validates the exact slot and generation;
+2. acquires one checked update lease;
+3. runs the mutation without exposing the store internals;
+4. restores all borrow/store invariants before propagating unwind;
+5. commits the new revision only after a successful update;
+6. coalesces and publishes one notification after the value is back in the store.
+
+Same-slot reentrant mutation fails deterministically. Read-during-write, write-during-read, stale
+scope, and closing-scope behavior is identical in debug and release; strict mode may add diagnostics
+but cannot change correctness semantics.
+
+Notifications are commit-after and cannot observe a leased-out or half-mutated value. Stronger
+invalidation requirements win when multiple observations coalesce in one runtime turn.
+
+### 5. Restrict cross-epoch Resource persistence to code-free data
+
+An epoch-persistent Resource crosses a patch boundary only as:
+
+- a sealed kernel-owned code-free value;
+- versioned bytes produced before teardown; or
+- a versioned code-free DTO with an explicit schema.
+
+The snapshot contains `ResourceId`, source schema version, scope identity/attachment data where
+allowed, and payload. It never contains a typed pointer, Rust layout, `TypeId`, vtable, function
+pointer, future, closure, allocator ownership, or old-epoch drop implementation.
+
+The old typed Resource value and all of its drop glue are destroyed before ADR 0337 permits patch
+application. New-epoch code loads a descriptor, validates the schema, and reconstructs or migrates a
+new typed value afterward. A migration cannot call back into old code or retain both typed values.
+
+Resource snapshots are process-local live-code data. They are not a general persistence format or
+a stable Rust ABI.
+
+### 6. Define an Extension as a manifest plus inert contributions
+
+An Extension manifest declares:
+
+- stable `ExtensionId` and semantic/schema version;
+- runtime/framework compatibility constraints;
+- required and optional Extension dependencies;
+- declared Resource providers;
+- contributions to typed `ExtensionPoint`s;
+- every command, keymap, menu, panel, handler, registry entry, Task, and Subscription owner it may
+  create;
+- its uninstall/replacement and state-migration declarations.
+
+The registrar is a staged-data builder. It may construct code-free descriptors and register
+owner/epoch-bound factory or handler IDs, but it cannot:
+
+- access mutable live application state;
+- escape an `&mut App` or raw runtime store;
+- resolve or mutate live Resources;
+- spawn work or create a Subscription;
+- access a host, renderer, filesystem, network, environment, or external source;
+- publish callbacks or other side effects before commit.
+
+Staging is therefore inert and discardable.
+
+### 7. Make ExtensionPoints typed and deterministic
+
+An `ExtensionPoint<T>` has a stable ID, schema/version, allowed scopes, contribution cardinality,
+ordering policy, and owner rules.
+
+Cardinality is explicit:
+
+- **exclusive**: exactly zero or one active provider; any staged conflict rejects the whole graph;
+- **multi-provider**: providers are ordered by a deterministic total order declared by the point,
+  such as dependency topology followed by manifest priority and stable Extension ID.
+
+Insertion order, HashMap iteration, filesystem discovery order, and thread scheduling cannot affect
+the visible contribution order.
+
+The live contribution snapshot contains code-free descriptors and stable generational IDs. Any
+factory or callback code resides in the owner/epoch registry defined by ADR 0336.
+
+### 8. Stage and validate the complete graph before visibility
+
+Installation and replacement first create a complete staged graph. Validation checks at least:
+
+- manifest/schema compatibility;
+- dependency existence, versions, and cycle freedom;
+- Resource identity, scope, schema, and ownership conflicts;
+- ExtensionPoint cardinality and contribution order;
+- command/keymap/menu/panel identity conflicts;
+- declared owner coverage for every code or work carrier;
+- migration descriptor availability;
+- capability and target restrictions;
+- an infallible, code-free live-snapshot representation.
+
+Any validation failure discards the entire staged graph. It changes no live Resource, registry,
+handler, menu, panel, task, subscription, or revision.
+
+### 9. Name the activation and destructive boundaries
+
+For a fresh install with no departing owner, a validated contribution snapshot can be swapped into
+the live graph atomically and the new owner opened.
+
+Replacement and uninstall use this order:
+
+```text
+stage replacement/uninstall plan
+-> validate complete future graph while old owner remains active
+-> reach runtime safe point
+-> close departing owner entry gates
+-> cancel and quiesce owner-bound work
+-> unregister external sources
+-> snapshot allowed Resource data
+-> reverse-topology drop old code and typed values
+-> prove owner census zero
+-> infallible contribution snapshot swap
+-> open new owner, if any
+-> start post-commit activation work
+```
+
+The live registry snapshot is not mutated before close/quiescence/drop succeeds. The old Extension
+remains fully active through stage and validation.
+
+Closing the old owner is destructive: cancelled work and external unregistration cannot honestly be
+rolled back. Therefore:
+
+- failure before closing discards staging and leaves the old version intact;
+- quiescence timeout, drop panic, unregister uncertainty, nonzero census, or any other failure after
+  closing requests controlled restart;
+- the contribution snapshot swap is prevalidated and infallible;
+- no path claims that the old Extension was restored after destructive close.
+
+ADR 0336 owns the safe-point, quiescence, teardown, and census capabilities. This ADR owns when an
+Extension transaction may consume them and what becomes visible.
+
+### 10. Start fallible or external activation only after commit
+
+Opening an owner may schedule owner-bound Tasks and Subscriptions after the contribution snapshot is
+visible. External I/O, watchers, registrations, and other fallible work begin only through those
+owned lifecycles.
+
+Such activation is not part of the rollback-capable staging transaction. A failure follows the
+declared Task/Extension health policy and may initiate an explicit uninstall or restart, but it does
+not pretend external side effects were rolled back. Replacement activation failure after the old
+owner has closed is restart-required.
+
+### 11. Attribute every contribution and remove in reverse dependency order
+
+Every active Resource, handler, Task, Subscription, command, keymap, menu, panel, factory, and
+registry entry identifies its Extension owner and epoch.
+
+Removing an Extension with active dependents fails and names those dependents unless the caller
+requests an explicit cascade. Cascade close order is reverse dependency topology; installation/open
+order is forward topology. Within one topology level, stable Extension ID supplies deterministic
+order.
+
+Successful uninstall leaves no owner contribution, code carrier, work item, Resource slot, or
+registry revision residue. Its contribution fingerprint matches the graph that would have existed
+had the Extension never been installed, except for explicitly monotonic diagnostics/audit records.
+
+### 12. Keep panel and command integration code-free at the graph boundary
+
+Panel, menu, command, keymap, and similar contributions use stable data descriptors. A descriptor
+may refer to a generational handler/factory ID owned by the Extension, but it does not retain a Rust
+closure or trait object.
+
+This permits official docking panels and third-party panels to install through the same public
+Extension transaction without giving the host or registry mutable application access.
+
+## Entity versus Resource
+
+Use `Entity<T>` when the value:
+
+- has independently owned dynamic identity;
+- needs strong/weak handles or last-owner release;
+- represents a document, editor model, stateful child View, or other object whose lifetime is not
+  identical to a scope slot.
+
+Use a Resource when the value:
+
+- is ambient/shared environment or a service resolved from App/Workspace/Window scope;
+- is intentionally replaced or shadowed by scope;
+- must be provided by an Extension;
+- carries explicitly migratable process-local state across a code epoch.
+
+Do not create multiple same-type Resource instances as a substitute for Entities, and do not pass
+ad hoc Entity handles everywhere as a substitute for scoped environment.
+
+## Supersession and Amendment
+
+This ADR supersedes the old Plugin/installer, Model/global observation, app-owned integration, and
+state-lane portions listed in metadata. ADRs 0334, 0336, and 0338 carry their identity, work, and
+topology aspects.
+
+It amends:
+
+- ADR 0013: DockGraph and stable panel data remain code-free; panel contributions become
+  Extension-owned and Workspace/Window scope is separate from an OS Window object.
+- ADR 0065: icon definitions and stable IDs remain; pack installation becomes a deterministic
+  Extension contribution rather than manual global mutation.
+- ADR 0112: UI asset caches become scoped Resources installed by Extensions while renderer handles
+  remain code-free IDs.
+- ADR 0326: query clients/caches are optional scoped Resources, per-run mutation state remains
+  Entity/recipe-owned, and actual work uses ADR 0336 Tasks/Subscriptions.
+
+## Consequences
+
+### Positive
+
+- Scope, override, observation, teardown, and migration are explicit and testable.
+- Extension install failure cannot leave a half-visible registry.
+- Replacement does not make an impossible rollback claim after cancellation begins.
+- Every global contribution has an owner and deterministic removal path.
+- Third-party Extensions use the same public boundary as official defaults.
+- Resource migration can support structural live-code rebuild without retaining old Rust values.
+
+### Costs
+
+- Existing globals, Plugin registrars, bootstrap installers, and service registries require a full
+  migration.
+- Extension descriptors and Resource schemas need stable identities and version governance.
+- Owner quiescence can turn a local replacement failure into a process restart.
+- External activation must be redesigned as owned work instead of imperative setup callbacks.
+
+## Rejected Alternatives
+
+- **Rename Plugin to Extension but keep `app_mut()`:** preserves the unbounded mutation and partial
+  install problem.
+- **Use TypeId as Resource identity:** cannot support stable scope observation, snapshots, or epoch
+  migration.
+- **Make Resources reference-counted Models:** collapses scoped ambient state and dynamic identity
+  back into one ambiguous doctrine.
+- **Swap the live graph before old-owner quiescence:** can expose two active external sources and
+  leaves no honest recovery after timeout.
+- **Quiesce after commit and roll back on failure:** cancellation and unregistration are not
+  reversible.
+- **Allow staging to spawn or perform I/O:** makes validation observable and destroys atomicity.
+- **Keep installer functions as a second public path:** prevents complete contribution attribution
+  and uninstall/replacement guarantees.
+
+## Required Evidence and Gates
+
+Implementation remains `Not implemented` until all of these are proven:
+
+- App/Workspace/Window resolution, shadowing, move, detach, stale generation, and descendants-first
+  teardown tests;
+- required/optional absence observation and nearest-provider invalidation tests;
+- same-slot reentrancy, unwind, commit-before-notify, and debug/release parity tests;
+- stable Resource ID/schema snapshot, migration success, incompatible schema, and old typed-value
+  destruction tests;
+- complete-graph Extension conflict/dependency/cycle/order tests;
+- staging capability compile-fail tests proving no mutable app, host, spawn, or external I/O access;
+- install/replace/uninstall/cascade registry fingerprint tests;
+- quiescence timeout, external unregister uncertainty, and drop-panic tests proving no registry
+  mutation before destructive close and restart afterward;
+- owner attribution and zero-residue diagnostics for every contribution category;
+- an independently packaged third-party Extension that contributes a Resource, command, menu,
+  custom ExtensionPoint, and official panel descriptor through public APIs only.
+
+## Reference Evidence
+
+- Current application globals and models: `crates/fret-app/src/app.rs`
+- Current Plugin registrar: `crates/fret-app/src/plugins.rs`
+- Current runtime model lifecycle: `crates/fret-runtime/src/model/`
+- Current ecosystem installers: `ecosystem/fret/src/`, `ecosystem/fret-bootstrap/src/`
+- Current docking contribution surfaces: `ecosystem/fret-docking/src/`

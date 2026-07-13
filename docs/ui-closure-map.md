@@ -4,14 +4,19 @@ title: UI Subsystem Closure Map (fret-ui)
 
 # UI Subsystem Closure Map (fret-ui)
 
-This document is the **closure-oriented index** for Fret’s UI substrate and its immediate neighbors:
+This document is the **closure-oriented index** for Fret’s UI substrate and its immediate neighbors.
+ADRs 0334-0338 define the accepted vNext target; current paths are 0.1 characterization evidence
+until their migration unit lands.
 
 - `crates/fret-ui` (mechanism-only runtime substrate)
-- `ecosystem/fret-ui-kit` (policy + headless infra)
+- target `ecosystem/fret-ui-headless` and `ecosystem/fret-ui-primitives` (state and neutral policy)
 - `ecosystem/fret-ui-shadcn` (recipes + shadcn v4 surface)
 - `ecosystem/fret-docking` (docking UI + policy)
 - `crates/fret-platform` (portable platform I/O contracts)
-- `crates/fret-runner-winit` (AccessKit bridge + winit glue)
+- target `crates/fret-render`, `crates/fret-host-winit`, and `crates/fret-host-web`
+
+The current `fret-ui-kit`, `fret-runner-winit`, and `fret-launch` paths referenced later in this
+file remain migration anchors, not final owners.
 
 It is intentionally **not** a full spec. ADRs remain the source of truth; this file exists to:
 
@@ -43,49 +48,54 @@ For each UI sub-module below, we consider it “closed enough to scale” when:
 
 ```mermaid
 flowchart LR
-  Platform[Platform Events] --> App[App/Models/Effects]
-  App --> Build[UI Build (declarative render_root)]
-  Build --> Layout[Layout (Taffy-backed; constraints)]
+  Host[Target Host Ingress] --> Runtime[Runtime: Entity / Resource / Extension]
+  Runtime --> Build[View / RenderOnce / IntoElement Lowering]
+  Build --> Layout[Retained Layout / Input / Focus / Text]
   Layout --> Paint[Paint (Scene ops emission)]
-  Paint --> Scene[Scene finalize]
+  Paint --> Products[Code-free Frame / Boundary Products]
+  Products --> Render[Backend-neutral Render Contract]
+  Render --> Driver[Injected Render Driver]
+  Driver --> Host
   Layout --> Semantics[SemanticsSnapshot (a11y stream)]
   Paint --> Semantics
-  Scene --> Render[fret-render (wgpu)]
-  Semantics --> Bridge[fret-runner-winit (AccessKit bridge)]
+  Semantics --> NativeA11y[Native AccessKit Host Adapter]
+  Semantics --> WebA11y[Web DOM / ARIA Mirror]
 ```
 
 Key invariants:
 
 - **Determinism**: same inputs → same hit-testing / layering / placement results.
-- **Identity stability**: element identity survives churn (ADR 0028 / ADR 0033).
+- **Identity separation**: `Entity` owns user state identity; scoped `ResourceId` and internal
+  element/node/boundary IDs have distinct lifetimes and cannot substitute for it.
 - **Multi-root correctness**: overlays and modal barriers are first-class roots (ADR 0011).
 - **Coordinate closure**: paint, hit-testing, and event coordinates agree under transforms (ADR 0082).
+- **Code-free retention**: retained products store kernel data and generational IDs, never
+  patch-domain code, typed values, futures, vtables, or drop glue.
 
 ---
 
-## Current Convergence Closure Target
+## vNext Convergence Closure Target
 
 The active fearless-refactor plan is
-`docs/plans/2026-07-03-001-refactor-ui-framework-phase3-retained-bridge-deletion-plan.md`. It
-builds on the closed Phase 2 convergence plan
-`docs/plans/2026-07-02-001-refactor-ui-framework-phase2-plan.md`.
+`docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`. The Phase 2/3/4 plans are
+historical characterization evidence; their remaining identity-scan, chunk-closure, and
+FlatCompat work is owned by vNext U2/U9/U18.
 This closure map should be read through the active plan when deciding what to break, delete, or
 gate.
 
 Must-be-true outcomes for the next convergence pass:
 
-- Default app surfaces teach `fret::app::prelude::*`, `View`, `AppUi`, `LocalState`, typed actions,
-  data/effects helpers, and `notify`; they do not teach raw `UiTree`, retained widgets, or
-  low-level driver seams.
+- Default app surfaces ultimately teach only `Entity`, `View`, `ViewCx`, `UpdateCx`, `RenderOnce`,
+  `ComponentCx`, `IntoElement`, `Resource`, `Extension`, `ExtensionPoint`, `Task`, and
+  `Subscription`; current AppUi/LocalState/Model/Global/driver examples are migration inputs.
 - `crates/fret-ui` exposes generic mechanisms for layers, focus, capture, outside interactions,
   dirty propagation, frame phases, and geometry; policy-coded overlay/component vocabulary lives in
   ecosystem crates.
 - Runtime mechanism submodules may expose low-level configuration types when component layers need
   them, but `crates/fret-ui` root exports stay narrower: resizable split chrome is available via
   `fret_ui::resizable_panel_group::ResizablePanelGroupStyle`, not as a root policy-style export.
-- Declarative identity, stable node liveness, retained placement, and view/entity identity are
-  separate: `GlobalElementId`, `StableNodeHandle`, `NodeId`, `ViewId`, and `BoundaryId` are not
-  interchangeable.
+- Public Entity identity, scoped Resource identity, declarative identity, stable node liveness,
+  retained placement, and frame/cache boundary identity are separate and non-interchangeable.
 - Current-frame topology, not repaired retained parent pointers, is the target authority for live
   focus, scroll, command, semantics, layer attachment, cache-root lookup, and dirty propagation
   queries. Any topology snapshot must carry a build/freeze/invalidate/consume epoch contract.
@@ -153,7 +163,7 @@ High-risk compatibility paths that need either deletion or an explicit retention
 - source-policy allowlist entries that do not name an owner, reason, allowed seams, and retirement
   criteria.
 
-Phase 3 classifies remaining bridge matches as one of four buckets before closeout:
+The historical Phase 3 classification remains the vNext baseline for existing bridge matches:
 
 - **Normal path:** must be deleted or split into a new owner lane with a failing deletion gate.
 - **Debug/parity oracle:** allowed only when opt-in and excluded from normal launch/runtime evidence.
@@ -462,7 +472,11 @@ This is the “do it now or pay later” list, ordered by expected rewrite cost.
 
 ---
 
-## Suggested Next Closure Sprints (Bottom-Up)
+## Historical Closure Backlog (Subordinate to vNext Units)
+
+The items below are preserved as subsystem evidence and deferred backlog. They do not authorize a
+new lane or change execution order while the vNext workstream is active; map any required item to
+its owning vNext unit first.
 
 1. **A11y active-descendant closure** (schema + bridge + cmdk adoption + tests).
 2. **Transform/clip parity closure** (edge-case tests + renderer conformance linkage).

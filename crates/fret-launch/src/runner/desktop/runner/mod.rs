@@ -155,6 +155,7 @@ mod windows_menu;
 mod change_propagation;
 mod clipboard_effects;
 mod command_effects;
+mod committed_frame_probe;
 mod cursor_effects;
 mod driver_effects;
 mod effect_queue;
@@ -381,6 +382,7 @@ pub struct WinitRunner<D: WinitAppDriver> {
 
     watch_restart_trigger: Option<RestartTrigger>,
     watch_restart_requested: bool,
+    committed_frame_probe: Option<committed_frame_probe::PendingCommittedFrameProbe>,
 
     #[cfg(feature = "diag-screenshots")]
     diag_screenshots: Option<diag_screenshots::DiagScreenshotCapture>,

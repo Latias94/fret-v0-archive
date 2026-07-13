@@ -1,5 +1,20 @@
 # ADR 0213: Cache Roots and Cached Subtree Semantics (ViewCache v1)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "superseded",
+  "superseded_by": [
+    "0334",
+    "0336"
+  ]
+}
+-->
+
+vNext supersession note (2026-07-12): ADRs 0334 and 0336 replace public cache-root View identity
+and closure retention with Entity/View identity and code-free retained products. Historical cache
+evidence remains below.
+
 
 ## Upstream references (non-normative)
 
@@ -9,7 +24,7 @@ Upstream sources:
 - Zed: https://github.com/zed-industries/zed
 
 See `docs/repo-ref.md` for the optional local snapshot policy and pinned SHAs.
-Status: Proposed
+Status: Superseded
 
 ## Context
 

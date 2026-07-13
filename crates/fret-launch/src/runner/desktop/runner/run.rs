@@ -164,6 +164,8 @@ impl<D: WinitAppDriver> WinitRunner<D> {
             hot_reload_generation: 0,
             watch_restart_trigger: super::restart_trigger::RestartTrigger::from_env(now),
             watch_restart_requested: false,
+            committed_frame_probe:
+                super::committed_frame_probe::PendingCommittedFrameProbe::from_env(),
 
             #[cfg(feature = "diag-screenshots")]
             diag_screenshots: diag_screenshots::DiagScreenshotCapture::from_env(),

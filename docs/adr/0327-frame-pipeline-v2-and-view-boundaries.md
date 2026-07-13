@@ -1,5 +1,18 @@
 # ADR 0327: Frame Pipeline v2 and View Boundaries
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0336"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0336 preserves named frame phases and boundary products but
+requires every retained product to be code-free and keeps Boundary identity distinct from Entity
+identity. This vNext amendment is not implemented yet.
+
 Status: Accepted (contract freeze; implementation aligned with known follow-ons)
 
 Acceptance note (2026-05-14): this ADR is accepted as the target contract for the Frame Pipeline v2

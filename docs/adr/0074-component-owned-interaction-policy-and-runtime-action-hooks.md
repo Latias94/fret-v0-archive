@@ -1,6 +1,21 @@
 # ADR 0074: Component-Owned Interaction Policy and Runtime Action Hooks
 
-Status: Accepted
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "superseded",
+  "superseded_by": [
+    "0336",
+    "0338"
+  ]
+}
+-->
+
+vNext supersession note (2026-07-12): ADRs 0336 and 0338 replace retained callback ownership and
+its package placement with owner/epoch registries and the vNext layer topology. Historical policy
+context remains below.
+
+Status: Superseded
 
 ## Implementation Status (as of 2026-07-01)
 

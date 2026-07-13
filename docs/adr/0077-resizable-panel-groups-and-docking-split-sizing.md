@@ -1,5 +1,18 @@
 # ADR 0077: Resizable Panel Groups and Docking Split Sizing
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0338"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0338 preserves docking split sizing as policy/data above
+UI mechanisms and integrates it through the docking Extension rather than host-specific ownership.
+This vNext amendment is not implemented yet.
+
 
 ## Upstream references (non-normative)
 

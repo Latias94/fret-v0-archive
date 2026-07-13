@@ -1,5 +1,18 @@
 # ADR 0326: Query vs Mutation Read-vs-Submit Contract on the Default App Lane (v1)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0335"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0335 preserves the query/mutation distinction but makes
+clients and caches optional scoped Resources; mutation state and owned work follow vNext
+Entity/Task contracts. This vNext amendment is not implemented yet.
+
 Status: Accepted
 
 ## Context

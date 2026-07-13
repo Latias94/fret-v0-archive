@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "slug": "fret-vnext-architecture-refactor-v1",
+  "title": "Fret vNext Architecture Refactor v1",
+  "status": "active",
+  "updated": "2026-07-13",
+  "scope_kind": "execution",
+  "problem": "Fret's proven GPU UI mechanisms are split across competing authoring, state, extension, host, and live-code doctrines; this lane converges them on the single vNext contract and removes the superseded generation without a compatibility product.",
+  "authoritative_docs": [
+    {
+      "role": "positioning",
+      "path": "docs/workstreams/fret-vnext-architecture-refactor-v1/DESIGN.md"
+    },
+    {
+      "role": "reference",
+      "path": "docs/workstreams/fret-vnext-architecture-refactor-v1/ASSUMPTIONS_2026-07-12.md"
+    },
+    {
+      "role": "execution",
+      "path": "docs/workstreams/fret-vnext-architecture-refactor-v1/TODO.md"
+    },
+    {
+      "role": "execution",
+      "path": "docs/workstreams/fret-vnext-architecture-refactor-v1/MILESTONES.md"
+    },
+    {
+      "role": "execution",
+      "path": "docs/workstreams/fret-vnext-architecture-refactor-v1/EVIDENCE_AND_GATES.md"
+    }
+  ],
+  "repro": {
+    "summary": "Validate the repository-local execution instructions and workstream catalog before opening the current unit.",
+    "commands": [
+      "python3 .agents/skills/fret_skills.py validate --strict --check-anchors --check-symbols",
+      "python3 tools/check_workstream_catalog.py"
+    ]
+  },
+  "gates": [
+    {
+      "name": "skill-contracts",
+      "command": "python3 .agents/skills/fret_skills.py validate --strict --check-anchors --check-symbols"
+    },
+    {
+      "name": "workstream-catalog",
+      "command": "python3 tools/check_workstream_catalog.py"
+    },
+    {
+      "name": "vnext-adr-graph",
+      "command": "python3 tools/check_adr_supersession.py"
+    },
+    {
+      "name": "crate-layering",
+      "command": "python3 tools/check_layering.py"
+    },
+    {
+      "name": "vnext-topology",
+      "command": "python3 tools/check_vnext_topology.py"
+    },
+    {
+      "name": "vnext-mechanism-baseline",
+      "command": "python3 tools/check_vnext_mechanism_baseline.py --verify-compiled-inventory"
+    },
+    {
+      "name": "vnext-live-code-preflight",
+      "command": "python3 tools/measure_vnext_live_code_latency.py"
+    },
+    {
+      "name": "vnext-old-surface-ledger",
+      "command": "python3 tools/check_surface_policy.py --compare-ref <immutable-baseline-commit>"
+    }
+  ],
+  "evidence": [
+    "docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/ASSUMPTIONS_2026-07-12.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/EVIDENCE_AND_GATES.md",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u2-live-code-preflight-recheck-2026-07-12.json",
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u2-live-code-parent-deadline-smoke-2026-07-12.json"
+  ],
+  "adr_refs": [
+    "docs/adr/0334-public-authoring-and-element-lowering-v2.md",
+    "docs/adr/0335-scoped-resources-and-transactional-extensions.md",
+    "docs/adr/0336-owned-runtime-code-and-code-free-retention.md",
+    "docs/adr/0337-transactional-live-code-patching.md",
+    "docs/adr/0338-vnext-crate-topology-and-host-boundaries.md",
+    "docs/adr/IMPLEMENTATION_ALIGNMENT.md"
+  ],
+  "continue_policy": {
+    "default_action": "continue",
+    "notes": "Continue units in the plan's dependency order until its Definition of Done is proved. Keep older closed architecture and IMUI lanes closed, and split only work that the plan explicitly defers."
+  }
+}

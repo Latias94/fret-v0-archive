@@ -1,5 +1,18 @@
 # ADR 0212: Element Identity Debug Paths and Frame-Staged Element State
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0334"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0334 preserves element keys for paths, slots, diagnostics,
+and frame staging but forbids treating them as durable dynamic value identity. This vNext amendment
+is not implemented yet.
+
 
 ## Upstream references (non-normative)
 

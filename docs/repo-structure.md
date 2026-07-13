@@ -1,12 +1,37 @@
 # Repository Structure (Core vs Ecosystem)
 
-This document describes the **intended** repository layout from a contributor/user cognition perspective.
+This document distinguishes the accepted vNext target from the current 0.1 physical inventory.
 
 Primary goal:
 
 - Make it obvious what is **core framework** vs what is **ecosystem / likely-to-move**.
 - Keep the core workspace approachable (Bevy-like "few top-level buckets", minimal hierarchy).
-- Preserve ADR 0037's long-term direction: components can move to a separate `fret-components` repository later.
+- Preserve portable-kernel, policy, target, and runnable-harness ownership even when package names
+  change. ADR 0338, not superseded ADRs 0037/0092, owns the target package graph.
+
+## vNext Target Roles
+
+| Role | Target owner |
+| --- | --- |
+| Stable code-free values | `fret-core` |
+| Portable target/service ports | `fret-platform` |
+| Concrete app/runtime ownership | `fret-runtime` |
+| View/element lowering and retained UI mechanisms | `fret-ui` |
+| Backend-neutral rendering and target leases | `fret-render` |
+| Concrete default GPU renderer | `fret-render-wgpu` |
+| Native target host | `fret-host-winit` |
+| Web target, DOM/ARIA, and reload host | `fret-host-web` |
+| Optional patch-engine adapter | `fret-live-subsecond` |
+| Pure interaction state | `fret-ui-headless` |
+| Design-system-neutral interaction/composition | `fret-ui-primitives` |
+| Optional diagnostics implementation | `fret-diag-runtime` |
+| Ordinary composition root | `fret` |
+| Public scaffold, diagnostics, patch producer, supervisor | `fretboard` |
+
+`fret-app`, `fret-ui-app`, `fret-render-core`, `fret-platform-native`, `fret-platform-web`,
+`fret-runner-winit`, `fret-runner-web`, `fret-launch`, `fret-framework`, `fret-bootstrap`, and
+`fret-ui-kit` are migration-era packages scheduled for deletion after their owners and consumers
+move. No 0.2 compatibility wrapper is planned.
 
 ## Top-Level Buckets
 
@@ -29,11 +54,11 @@ Notes:
 - `.tmp/` is disposable local scratch space and should not carry source-of-truth artifacts.
 - `.fret/` is local state + debug artifacts by default, but project-scoped config files like
   `.fret/settings.json` / `.fret/keymap.json` / `.fret/menubar.json` / `.fret/layout.json` may be checked into VCS (ADR 0014).
-- Crate layer boundaries (core vs backends vs apps) are locked in `docs/adr/0092-crate-structure-core-backends-apps.md`.
+- Target crate boundaries are locked by ADR 0338. ADR 0092 describes the historical 0.1 topology.
 
-## `crates/` (Core Framework)
+## Current 0.1 `crates/` Inventory
 
-`crates/` should contain the crates that define "what Fret is":
+The current checkout contains:
 
 - Contracts / portable core:
   - `fret-core`
@@ -57,11 +82,11 @@ Notes:
   - `fret-a11y-accesskit`
   - `fret-fonts` (bundled default fonts for wasm/bootstrap)
 
-Rule of thumb:
+Current-inventory rule of thumb:
 
 - If a crate is required to explain the core architecture in `docs/architecture.md`, it belongs in `crates/`.
 
-## `ecosystem/` (In-Tree Incubation)
+## Current 0.1 `ecosystem/` Inventory
 
 `ecosystem/` is for crates that are useful and real, but not part of the minimal framework kernel.
 
@@ -84,20 +109,19 @@ Common examples:
   - `jellyflow-runtime` (headless store, rules, schema/profile pipeline, callbacks, and runtime projections)
   - `fret-node` (Fret adapter and compatibility facade over Jellyflow-backed node graph surfaces; UI surfaces and kit recipes remain here)
 
-Long-term intent:
+Deferred extraction option:
 
 - `ecosystem/` can be extracted to a separate `fret-components` repository with minimal churn.
 
-## Naming Guidelines (User Cognition)
+## vNext Naming Guidelines (User Cognition)
 
 Prefer names that encode **layer** and avoid ambiguous "sounds-like-core" labels.
 
-- Use `fret-ui-*` for reusable **UI components / policy-heavy layers** built on `fret-ui`.
-  - Example: `fret-ui-kit`
+- Use `fret-ui-headless` for pure state machines, `fret-ui-primitives` for neutral interaction and
+  composition policy, and `fret-ui-*` recipe names for design-system surfaces.
 - Use `fret-docking` for the canonical docking UI + interaction policy layer (core model/ops live in `fret-core`).
-- Use `fret-app-*` for app-level conveniences and defaults that depend on `fret-app`.
 - Use `fret-icons-*` for icons and icon sets.
-- Keep backend crates explicit (`fret-platform-*`, `fret-render-*`, `fret-runner-*`).
+- Keep target hosts explicit (`fret-host-*`) and separate from concrete renderers (`fret-render-*`).
 
 ## Cargo Workspace Membership
 
@@ -128,8 +152,9 @@ Indicators that a crate (or the whole `ecosystem/`) should move to a separate re
 - Frequent API churn that would be noisy in the main `fret` repo tags/releases.
 - Desire to publish/ship optional components independently from core backends.
 
-When extracting:
+When extracting after vNext registry validation:
 
-- Preserve crate names and public API paths whenever possible.
+- Preserve only vNext crate names and public API paths; superseded 0.1 paths are not compatibility
+  constraints.
 - Keep the `fret` app facade thin and framework/app-kit oriented; do not turn it into a component
   catalog that should live in ecosystem recipe crates.

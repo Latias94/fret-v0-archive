@@ -1,6 +1,21 @@
 # ADR 0223: Authoring Paradigm (App-Owned Models) and State Helpers (v1)
 
-Status: Accepted
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "superseded",
+  "superseded_by": [
+    "0334",
+    "0335",
+    "0336"
+  ]
+}
+-->
+
+vNext supersession note (2026-07-12): ADRs 0334-0336 replace the Model/state-helper doctrine with
+Entity, scoped Resource, and owner-bound work contracts. The text below remains historical context.
+
+Status: Superseded
 
 ## Context
 

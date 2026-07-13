@@ -82,6 +82,17 @@ pub(crate) struct DevNativeCommandArgs {
     /// Override watch polling interval in milliseconds.
     #[arg(long = "watch-poll-ms")]
     pub watch_poll_ms: Option<u64>,
+    /// Enable structured save-to-committed-frame probe artifacts in this directory.
+    #[arg(long = "watch-probe-dir", value_name = "PATH", requires = "watch")]
+    pub watch_probe_dir: Option<PathBuf>,
+    /// Mark a probe sample as right-censored when no committed frame arrives in time.
+    #[arg(
+        long = "watch-probe-timeout-ms",
+        value_name = "MILLISECONDS",
+        default_value_t = 120_000,
+        requires = "watch_probe_dir"
+    )]
+    pub watch_probe_timeout_ms: u64,
     /// Remaining arguments passed through after `--`.
     #[arg(
         value_name = "ARG",

@@ -1,0 +1,1172 @@
+schema_version = 1
+baseline_commit = "2d35b5e84ca5b4a000ac45d8379b7f615797f42a"
+contract_adr = "docs/adr/0338-vnext-crate-topology-and-host-boundaries.md"
+
+# `disposition` records the final package fate. `deferred-ecosystem` defers product redesign only;
+# those packages must still complete the vNext consumer migration owned by U16/U21.
+# `migration_state` records whether the current package still exists. Switching it to `removed`
+# activates the zero-reference and no-tombstone checks.
+# Target `presence_state` records only whether a same-named package exists today. ADR implementation
+# alignment remains owned by docs/adr/IMPLEMENTATION_ALIGNMENT.md.
+
+allowed_dispositions = [
+  "retain",
+  "merge-into",
+  "rename-to",
+  "delete",
+  "app-only",
+  "deferred-ecosystem",
+]
+allowed_boundary_roles = [
+  "code-free-core",
+  "portable-support",
+  "portable-platform",
+  "portable-runtime",
+  "ui-support",
+  "ui-kernel",
+  "ui-integration-migration",
+  "render-contract",
+  "renderer-support",
+  "legacy-render-facade",
+  "concrete-renderer",
+  "diagnostics",
+  "test-support",
+  "native-target-adapter",
+  "web-target-adapter",
+  "native-host",
+  "web-host",
+  "live-adapter",
+  "headless",
+  "primitives",
+  "recipe",
+  "domain",
+  "legacy-policy-aggregate",
+  "composition",
+  "legacy-composition",
+  "legacy-host-composition",
+  "legacy-aggregate",
+  "target-adapter",
+  "tooling",
+  "app",
+]
+
+[target_profiles.native]
+facade = "fret"
+host = "fret-host-winit"
+renderer = "fret-render-wgpu"
+
+[target_profiles.web]
+facade = "fret"
+host = "fret-host-web"
+renderer = "fret-render-wgpu"
+
+# Apps are outside workspace default-members. Every app-only package must occur in at least one
+# explicit CI profile; multi-target libraries may occur in more than one profile.
+[ci_profiles]
+native = [
+  "fret-clip-mask-stress",
+  "fret-cookbook",
+  "fret-demo",
+  "fret-devtools",
+  "fret-devtools-mcp",
+  "fret-devtools-ws",
+  "fret-diag-export",
+  "fret-diag-scriptgen",
+  "fret-editor",
+  "fret-examples",
+  "fret-examples-imui",
+  "fret-first-open",
+  "fret-minimal",
+  "fret-quad-material-stress",
+  "fret-renderdoc",
+  "fret-svg-atlas-stress",
+  "fret-typography-real-shaping-gates",
+  "fret-ui-gallery",
+  "fretboard-dev",
+]
+web = [
+  "fret-demo-web",
+  "fret-examples",
+  "fret-ui-gallery",
+  "fret-ui-gallery-web",
+]
+mobile = ["fret-ui-gallery-mobile"]
+
+[target_packages."fret-core"]
+role = "code-free-core"
+presence_state = "present"
+
+[target_packages."fret-platform"]
+role = "portable-platform"
+presence_state = "present"
+
+[target_packages."fret-runtime"]
+role = "runtime"
+presence_state = "present"
+
+[target_packages."fret-ui"]
+role = "backend-neutral-ui"
+presence_state = "present"
+
+[target_packages."fret-render"]
+role = "backend-neutral-render"
+presence_state = "present"
+
+[target_packages."fret-render-wgpu"]
+role = "concrete-renderer"
+presence_state = "present"
+
+[target_packages."fret-host-winit"]
+role = "native-host"
+presence_state = "absent"
+
+[target_packages."fret-host-web"]
+role = "web-host"
+presence_state = "absent"
+
+[target_packages."fret-live-subsecond"]
+role = "live-code-adapter"
+presence_state = "absent"
+
+[target_packages."fret-ui-headless"]
+role = "headless"
+presence_state = "present"
+
+[target_packages."fret-ui-primitives"]
+role = "primitives"
+presence_state = "absent"
+
+[target_packages."fret-diag-runtime"]
+role = "diagnostics"
+presence_state = "absent"
+
+[target_packages."fret"]
+role = "taught-facade"
+presence_state = "present"
+
+[target_packages."fret-ui-shadcn"]
+role = "recipe"
+presence_state = "present"
+
+[target_packages."fret-docking"]
+role = "domain-extension"
+presence_state = "present"
+
+[target_packages."fretboard"]
+role = "manifest-producer"
+presence_state = "present"
+
+# Exact pre-vNext dependency edges that remain only while their owning migration unit is open.
+# Each group expands to the Cartesian product of `sources` and `targets`. The layering gate rejects
+# new edges and rejects stale allowances after an edge disappears.
+[[temporary_workspace_dependency_groups]]
+sources = ["fret-framework"]
+targets = [
+  "fret-app",
+  "fret-core",
+  "fret-fonts",
+  "fret-launch",
+  "fret-platform",
+  "fret-platform-native",
+  "fret-platform-web",
+  "fret-render",
+  "fret-runner-web",
+  "fret-runner-winit",
+  "fret-runtime",
+  "fret-ui",
+]
+remove_by = "U20"
+
+[[temporary_workspace_dependency_groups]]
+sources = ["fret-launch"]
+targets = [
+  "fret-app",
+  "fret-assets",
+  "fret-core",
+  "fret-diag-protocol",
+  "fret-fonts",
+  "fret-fonts-cjk",
+  "fret-fonts-emoji",
+  "fret-perf",
+  "fret-platform",
+  "fret-platform-native",
+  "fret-platform-web",
+  "fret-render",
+  "fret-runner-web",
+  "fret-runner-winit",
+  "fret-runtime",
+  "fret-webview",
+  "fret-webview-wry",
+]
+remove_by = "U20"
+
+[[temporary_workspace_dependency_groups]]
+sources = ["fret-render"]
+targets = ["fret-render-wgpu"]
+remove_by = "U12"
+
+[[temporary_workspace_dependency_groups]]
+sources = ["fret-ui-app"]
+targets = ["fret-app", "fret-core", "fret-ui"]
+remove_by = "U7"
+
+[[temporary_workspace_dependency_groups]]
+sources = ["fret-bootstrap"]
+targets = [
+  "fret-app",
+  "fret-assets",
+  "fret-canvas",
+  "fret-core",
+  "fret-diag-protocol",
+  "fret-diag-ws",
+  "fret-i18n",
+  "fret-i18n-fluent",
+  "fret-icons",
+  "fret-icons-lucide",
+  "fret-icons-radix",
+  "fret-launch",
+  "fret-perf",
+  "fret-render",
+  "fret-runtime",
+  "fret-ui",
+  "fret-ui-app",
+  "fret-ui-assets",
+  "fret-ui-kit",
+  "fret-ui-shadcn",
+  "fret-window-style-profiles",
+]
+remove_by = "U20"
+
+[[temporary_workspace_dependency_groups]]
+sources = ["fret-ui-kit"]
+targets = [
+  "fret-app",
+  "fret-authoring",
+  "fret-core",
+  "fret-dnd",
+  "fret-icons",
+  "fret-interaction",
+  "fret-query",
+  "fret-runtime",
+  "fret-ui",
+  "fret-ui-headless",
+  "fret-viewport-tooling",
+]
+remove_by = "U23"
+
+[[temporary_workspace_dependency_groups]]
+sources = [
+  "fret-chart",
+  "fret-code-view",
+  "fret-genui-shadcn",
+  "fret-imui",
+  "fret-markdown",
+  "fret-ui-ai",
+  "fret-ui-assets",
+  "fret-ui-editor",
+  "fret-ui-magic",
+  "fret-ui-material3",
+  "fret-ui-shadcn",
+]
+targets = ["fret-ui-kit"]
+remove_by = "U16"
+
+[[temporary_workspace_dependency_groups]]
+sources = [
+  "fret-code-editor",
+  "fret-node",
+  "fret-plot",
+  "fret-plot3d",
+  "fret-router-ui",
+  "fret-workspace",
+]
+targets = ["fret-ui-kit"]
+remove_by = "U21"
+
+[[temporary_workspace_dependency_groups]]
+sources = ["fret-ui-shadcn"]
+targets = ["fret-ui-app"]
+remove_by = "U16"
+
+[[temporary_external_dependency_groups]]
+sources = ["fret"]
+targets = ["wgpu"]
+remove_by = "U15"
+
+[[temporary_external_dependency_groups]]
+sources = ["fret-launch"]
+targets = [
+  "js-sys",
+  "objc",
+  "objc2",
+  "objc2-app-kit",
+  "objc2-core-foundation",
+  "objc2-foundation",
+  "objc2-metal",
+  "objc2-ui-kit",
+  "subsecond",
+  "wasm-bindgen",
+  "wasm-bindgen-futures",
+  "web-sys",
+  "wgpu",
+  "windows",
+  "windows-sys",
+  "winit",
+]
+remove_by = "U20"
+
+[[temporary_external_dependency_groups]]
+sources = ["fret-bootstrap"]
+targets = ["subsecond", "windows-sys"]
+remove_by = "U20"
+
+[[temporary_external_dependency_groups]]
+sources = ["fret-ui-assets", "fret-ui-shadcn"]
+targets = ["web-sys"]
+remove_by = "U16"
+
+[[temporary_external_dependency_groups]]
+sources = ["fret-ui-assets"]
+targets = ["js-sys", "wasm-bindgen", "wasm-bindgen-futures"]
+remove_by = "U16"
+
+[[temporary_external_dependency_groups]]
+sources = ["fret-ui-shadcn"]
+targets = ["wasm-bindgen"]
+remove_by = "U16"
+
+[[temporary_external_dependency_groups]]
+sources = ["fret-router"]
+targets = ["js-sys", "wasm-bindgen", "wasm-bindgen-test", "web-sys"]
+remove_by = "U21"
+
+[[temporary_external_dependency_groups]]
+sources = ["fret-core"]
+targets = ["web-time"]
+remove_by = "U3"
+
+[[temporary_external_dependency_groups]]
+sources = ["fret-executor"]
+targets = ["wasm-bindgen-futures"]
+remove_by = "U21"
+
+[[temporary_external_dependency_groups]]
+sources = ["fret-render-wgpu"]
+targets = ["wasm-bindgen-test"]
+remove_by = "U12"
+
+[packages."delinea"]
+path = "ecosystem/delinea"
+disposition = "deferred-ecosystem"
+targets = ["delinea"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret"]
+path = "ecosystem/fret"
+disposition = "retain"
+targets = ["fret"]
+boundary_role = "composition"
+migration_state = "present"
+publishable = true
+
+[packages."fret-a11y-accesskit"]
+path = "crates/fret-a11y-accesskit"
+disposition = "retain"
+targets = ["fret-a11y-accesskit"]
+boundary_role = "portable-support"
+migration_state = "present"
+publishable = true
+
+[packages."fret-alloc"]
+path = "crates/fret-alloc"
+disposition = "retain"
+targets = ["fret-alloc"]
+boundary_role = "portable-support"
+migration_state = "present"
+publishable = false
+
+[packages."fret-app"]
+path = "crates/fret-app"
+disposition = "merge-into"
+targets = ["fret-runtime"]
+boundary_role = "portable-runtime"
+migration_state = "present"
+publishable = true
+
+[packages."fret-assets"]
+path = "crates/fret-assets"
+disposition = "retain"
+targets = ["fret-assets"]
+boundary_role = "portable-support"
+migration_state = "present"
+publishable = true
+
+[packages."fret-authoring"]
+path = "ecosystem/fret-authoring"
+disposition = "deferred-ecosystem"
+targets = ["fret-authoring"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-bootstrap"]
+path = "ecosystem/fret-bootstrap"
+disposition = "delete"
+targets = ["fret-diag-runtime", "fret-live-subsecond", "fret"]
+boundary_role = "legacy-composition"
+migration_state = "present"
+publishable = true
+
+[packages."fret-canvas"]
+path = "ecosystem/fret-canvas"
+disposition = "deferred-ecosystem"
+targets = ["fret-canvas"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-chart"]
+path = "ecosystem/fret-chart"
+disposition = "deferred-ecosystem"
+targets = ["fret-chart"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-clip-mask-stress"]
+path = "apps/fret-clip-mask-stress"
+disposition = "app-only"
+targets = ["fret-clip-mask-stress"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."fret-code-editor"]
+path = "ecosystem/fret-code-editor"
+disposition = "deferred-ecosystem"
+targets = ["fret-code-editor"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-code-editor-buffer"]
+path = "ecosystem/fret-code-editor-buffer"
+disposition = "deferred-ecosystem"
+targets = ["fret-code-editor-buffer"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-code-editor-view"]
+path = "ecosystem/fret-code-editor-view"
+disposition = "deferred-ecosystem"
+targets = ["fret-code-editor-view"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-code-view"]
+path = "ecosystem/fret-code-view"
+disposition = "deferred-ecosystem"
+targets = ["fret-code-view"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-cookbook"]
+path = "apps/fret-cookbook"
+disposition = "app-only"
+targets = ["fret-cookbook"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."fret-core"]
+path = "crates/fret-core"
+disposition = "retain"
+targets = ["fret-core"]
+boundary_role = "code-free-core"
+migration_state = "present"
+publishable = true
+
+[packages."fret-demo"]
+path = "apps/fret-demo"
+disposition = "app-only"
+targets = ["fret-demo"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."fret-demo-web"]
+path = "apps/fret-demo-web"
+disposition = "app-only"
+targets = ["fret-demo-web"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."fret-devtools"]
+path = "apps/fret-devtools"
+disposition = "app-only"
+targets = ["fret-devtools"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."fret-devtools-mcp"]
+path = "apps/fret-devtools-mcp"
+disposition = "app-only"
+targets = ["fret-devtools-mcp"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."fret-devtools-ws"]
+path = "apps/fret-devtools-ws"
+disposition = "app-only"
+targets = ["fret-devtools-ws"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."fret-diag"]
+path = "crates/fret-diag"
+disposition = "retain"
+targets = ["fret-diag"]
+boundary_role = "diagnostics"
+migration_state = "present"
+publishable = true
+
+[packages."fret-diag-export"]
+path = "apps/fret-diag-export"
+disposition = "app-only"
+targets = ["fret-diag-export"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."fret-diag-protocol"]
+path = "crates/fret-diag-protocol"
+disposition = "retain"
+targets = ["fret-diag-protocol"]
+boundary_role = "diagnostics"
+migration_state = "present"
+publishable = true
+
+[packages."fret-diag-scriptgen"]
+path = "apps/fret-diag-scriptgen"
+disposition = "app-only"
+targets = ["fret-diag-scriptgen"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."fret-diag-ws"]
+path = "crates/fret-diag-ws"
+disposition = "retain"
+targets = ["fret-diag-ws"]
+boundary_role = "diagnostics"
+migration_state = "present"
+publishable = true
+
+[packages."fret-dnd"]
+path = "ecosystem/fret-dnd"
+disposition = "deferred-ecosystem"
+targets = ["fret-dnd"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-docking"]
+path = "ecosystem/fret-docking"
+disposition = "retain"
+targets = ["fret-docking"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-editor"]
+path = "apps/fret-editor"
+disposition = "app-only"
+targets = ["fret-editor"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."fret-examples"]
+path = "apps/fret-examples"
+disposition = "app-only"
+targets = ["fret-examples"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."fret-examples-imui"]
+path = "apps/fret-examples-imui"
+disposition = "app-only"
+targets = ["fret-examples-imui"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."fret-executor"]
+path = "ecosystem/fret-executor"
+disposition = "retain"
+targets = ["fret-executor"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-first-open"]
+path = "apps/fret-first-open"
+disposition = "app-only"
+targets = ["fret-first-open"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."fret-fonts"]
+path = "crates/fret-fonts"
+disposition = "retain"
+targets = ["fret-fonts"]
+boundary_role = "portable-support"
+migration_state = "present"
+publishable = true
+
+[packages."fret-fonts-cjk"]
+path = "crates/fret-fonts-cjk"
+disposition = "retain"
+targets = ["fret-fonts-cjk"]
+boundary_role = "portable-support"
+migration_state = "present"
+publishable = true
+
+[packages."fret-fonts-emoji"]
+path = "crates/fret-fonts-emoji"
+disposition = "retain"
+targets = ["fret-fonts-emoji"]
+boundary_role = "portable-support"
+migration_state = "present"
+publishable = true
+
+[packages."fret-framework"]
+path = "crates/fret-framework"
+disposition = "delete"
+targets = ["fret-core", "fret-platform", "fret-runtime", "fret-ui", "fret-render", "fret"]
+boundary_role = "legacy-aggregate"
+migration_state = "present"
+publishable = true
+
+[packages."fret-genui-core"]
+path = "ecosystem/fret-genui-core"
+disposition = "deferred-ecosystem"
+targets = ["fret-genui-core"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-genui-shadcn"]
+path = "ecosystem/fret-genui-shadcn"
+disposition = "deferred-ecosystem"
+targets = ["fret-genui-shadcn"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-gizmo"]
+path = "ecosystem/fret-gizmo"
+disposition = "deferred-ecosystem"
+targets = ["fret-gizmo"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-i18n"]
+path = "crates/fret-i18n"
+disposition = "retain"
+targets = ["fret-i18n"]
+boundary_role = "portable-support"
+migration_state = "present"
+publishable = true
+
+[packages."fret-i18n-fluent"]
+path = "ecosystem/fret-i18n-fluent"
+disposition = "deferred-ecosystem"
+targets = ["fret-i18n-fluent"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-icons"]
+path = "ecosystem/fret-icons"
+disposition = "deferred-ecosystem"
+targets = ["fret-icons"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-icons-generator"]
+path = "crates/fret-icons-generator"
+disposition = "retain"
+targets = ["fret-icons-generator"]
+boundary_role = "tooling"
+migration_state = "present"
+publishable = true
+
+[packages."fret-icons-lucide"]
+path = "ecosystem/fret-icons-lucide"
+disposition = "deferred-ecosystem"
+targets = ["fret-icons-lucide"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-icons-radix"]
+path = "ecosystem/fret-icons-radix"
+disposition = "deferred-ecosystem"
+targets = ["fret-icons-radix"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-imui"]
+path = "ecosystem/fret-imui"
+disposition = "deferred-ecosystem"
+targets = ["fret-imui"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-interaction"]
+path = "ecosystem/fret-interaction"
+disposition = "deferred-ecosystem"
+targets = ["fret-interaction"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-launch"]
+path = "crates/fret-launch"
+disposition = "delete"
+targets = ["fret-host-winit", "fret-host-web", "fret-live-subsecond", "fret"]
+boundary_role = "legacy-host-composition"
+migration_state = "present"
+publishable = true
+
+[packages."fret-markdown"]
+path = "ecosystem/fret-markdown"
+disposition = "deferred-ecosystem"
+targets = ["fret-markdown"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-mechanism-harness"]
+path = "crates/fret-mechanism-harness"
+disposition = "retain"
+targets = ["fret-mechanism-harness"]
+boundary_role = "test-support"
+migration_state = "present"
+publishable = true
+
+[packages."fret-minimal"]
+path = "apps/fret-minimal"
+disposition = "app-only"
+targets = ["fret-minimal"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."fret-mutation"]
+path = "ecosystem/fret-mutation"
+disposition = "deferred-ecosystem"
+targets = ["fret-mutation"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-node"]
+path = "ecosystem/fret-node"
+disposition = "deferred-ecosystem"
+targets = ["fret-node"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-perf"]
+path = "crates/fret-perf"
+disposition = "retain"
+targets = ["fret-perf"]
+boundary_role = "diagnostics"
+migration_state = "present"
+publishable = true
+
+[packages."fret-platform"]
+path = "crates/fret-platform"
+disposition = "retain"
+targets = ["fret-platform"]
+boundary_role = "portable-platform"
+migration_state = "present"
+publishable = true
+
+[packages."fret-platform-native"]
+path = "crates/fret-platform-native"
+disposition = "rename-to"
+targets = ["fret-host-winit"]
+boundary_role = "native-target-adapter"
+migration_state = "present"
+publishable = true
+
+[packages."fret-platform-web"]
+path = "crates/fret-platform-web"
+disposition = "rename-to"
+targets = ["fret-host-web"]
+boundary_role = "web-target-adapter"
+migration_state = "present"
+publishable = true
+
+[packages."fret-plot"]
+path = "ecosystem/fret-plot"
+disposition = "deferred-ecosystem"
+targets = ["fret-plot"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-plot3d"]
+path = "ecosystem/fret-plot3d"
+disposition = "deferred-ecosystem"
+targets = ["fret-plot3d"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-quad-material-stress"]
+path = "apps/fret-quad-material-stress"
+disposition = "app-only"
+targets = ["fret-quad-material-stress"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."fret-query"]
+path = "ecosystem/fret-query"
+disposition = "deferred-ecosystem"
+targets = ["fret-query"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-render"]
+path = "crates/fret-render"
+disposition = "retain"
+targets = ["fret-render"]
+boundary_role = "legacy-render-facade"
+migration_state = "present"
+publishable = true
+
+[packages."fret-render-core"]
+path = "crates/fret-render-core"
+disposition = "merge-into"
+targets = ["fret-render"]
+boundary_role = "render-contract"
+migration_state = "present"
+publishable = true
+
+[packages."fret-render-text"]
+path = "crates/fret-render-text"
+disposition = "retain"
+targets = ["fret-render-text"]
+boundary_role = "renderer-support"
+migration_state = "present"
+publishable = true
+
+[packages."fret-render-wgpu"]
+path = "crates/fret-render-wgpu"
+disposition = "retain"
+targets = ["fret-render-wgpu"]
+boundary_role = "concrete-renderer"
+migration_state = "present"
+publishable = true
+
+[packages."fret-renderdoc"]
+path = "apps/fret-renderdoc"
+disposition = "app-only"
+targets = ["fret-renderdoc"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."fret-router"]
+path = "ecosystem/fret-router"
+disposition = "deferred-ecosystem"
+targets = ["fret-router"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-router-ui"]
+path = "ecosystem/fret-router-ui"
+disposition = "deferred-ecosystem"
+targets = ["fret-router-ui"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-runner-web"]
+path = "crates/fret-runner-web"
+disposition = "merge-into"
+targets = ["fret-host-web"]
+boundary_role = "web-target-adapter"
+migration_state = "present"
+publishable = true
+
+[packages."fret-runner-winit"]
+path = "crates/fret-runner-winit"
+disposition = "merge-into"
+targets = ["fret-host-winit"]
+boundary_role = "native-target-adapter"
+migration_state = "present"
+publishable = true
+
+[packages."fret-runtime"]
+path = "crates/fret-runtime"
+disposition = "retain"
+targets = ["fret-runtime"]
+boundary_role = "portable-runtime"
+migration_state = "present"
+publishable = true
+
+[packages."fret-selector"]
+path = "ecosystem/fret-selector"
+disposition = "deferred-ecosystem"
+targets = ["fret-selector"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-svg-atlas-stress"]
+path = "apps/fret-svg-atlas-stress"
+disposition = "app-only"
+targets = ["fret-svg-atlas-stress"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."fret-syntax"]
+path = "ecosystem/fret-syntax"
+disposition = "deferred-ecosystem"
+targets = ["fret-syntax"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-text-nav"]
+path = "crates/fret-text-nav"
+disposition = "retain"
+targets = ["fret-text-nav"]
+boundary_role = "ui-support"
+migration_state = "present"
+publishable = true
+
+[packages."fret-typography-real-shaping-gates"]
+path = "apps/fret-typography-real-shaping-gates"
+disposition = "app-only"
+targets = ["fret-typography-real-shaping-gates"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."fret-ui"]
+path = "crates/fret-ui"
+disposition = "retain"
+targets = ["fret-ui"]
+boundary_role = "ui-kernel"
+migration_state = "present"
+publishable = true
+
+[packages."fret-ui-ai"]
+path = "ecosystem/fret-ui-ai"
+disposition = "deferred-ecosystem"
+targets = ["fret-ui-ai"]
+boundary_role = "recipe"
+migration_state = "present"
+publishable = true
+
+[packages."fret-ui-app"]
+path = "crates/fret-ui-app"
+disposition = "merge-into"
+targets = ["fret-ui"]
+boundary_role = "ui-integration-migration"
+migration_state = "present"
+publishable = true
+
+[packages."fret-ui-assets"]
+path = "ecosystem/fret-ui-assets"
+disposition = "deferred-ecosystem"
+targets = ["fret-ui-assets"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-ui-editor"]
+path = "ecosystem/fret-ui-editor"
+disposition = "deferred-ecosystem"
+targets = ["fret-ui-editor"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-ui-gallery"]
+path = "apps/fret-ui-gallery"
+disposition = "app-only"
+targets = ["fret-ui-gallery"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."fret-ui-gallery-mobile"]
+path = "apps/fret-ui-gallery-mobile"
+disposition = "app-only"
+targets = ["fret-ui-gallery-mobile"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."fret-ui-gallery-web"]
+path = "apps/fret-ui-gallery-web"
+disposition = "app-only"
+targets = ["fret-ui-gallery-web"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."fret-ui-headless"]
+path = "ecosystem/fret-ui-headless"
+disposition = "retain"
+targets = ["fret-ui-headless"]
+boundary_role = "headless"
+migration_state = "present"
+publishable = true
+
+[packages."fret-ui-kit"]
+path = "ecosystem/fret-ui-kit"
+disposition = "delete"
+targets = ["fret-ui", "fret-ui-headless", "fret-ui-primitives", "fret-ui-shadcn"]
+boundary_role = "legacy-policy-aggregate"
+migration_state = "present"
+publishable = true
+
+[packages."fret-ui-magic"]
+path = "ecosystem/fret-ui-magic"
+disposition = "deferred-ecosystem"
+targets = ["fret-ui-magic"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-ui-material3"]
+path = "ecosystem/fret-ui-material3"
+disposition = "deferred-ecosystem"
+targets = ["fret-ui-material3"]
+boundary_role = "recipe"
+migration_state = "present"
+publishable = true
+
+[packages."fret-ui-shadcn"]
+path = "ecosystem/fret-ui-shadcn"
+disposition = "retain"
+targets = ["fret-ui-shadcn"]
+boundary_role = "recipe"
+migration_state = "present"
+publishable = true
+
+[packages."fret-undo"]
+path = "ecosystem/fret-undo"
+disposition = "deferred-ecosystem"
+targets = ["fret-undo"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-viewport-tooling"]
+path = "ecosystem/fret-viewport-tooling"
+disposition = "deferred-ecosystem"
+targets = ["fret-viewport-tooling"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-vscode-theme"]
+path = "ecosystem/fret-vscode-theme"
+disposition = "deferred-ecosystem"
+targets = ["fret-vscode-theme"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-webview"]
+path = "crates/fret-webview"
+disposition = "retain"
+targets = ["fret-webview"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-webview-wry"]
+path = "crates/fret-webview-wry"
+disposition = "retain"
+targets = ["fret-webview-wry"]
+boundary_role = "target-adapter"
+migration_state = "present"
+publishable = true
+
+[packages."fret-window-style-profiles"]
+path = "ecosystem/fret-window-style-profiles"
+disposition = "deferred-ecosystem"
+targets = ["fret-window-style-profiles"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-workspace"]
+path = "ecosystem/fret-workspace"
+disposition = "deferred-ecosystem"
+targets = ["fret-workspace"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = false
+
+[packages."fretboard"]
+path = "crates/fretboard"
+disposition = "retain"
+targets = ["fretboard"]
+boundary_role = "tooling"
+migration_state = "present"
+publishable = true
+
+[packages."fretboard-dev"]
+path = "apps/fretboard"
+disposition = "app-only"
+targets = ["fretboard-dev"]
+boundary_role = "app"
+migration_state = "present"
+publishable = false
+
+[packages."jellyflow-core"]
+path = "ecosystem/jellyflow-core"
+disposition = "deferred-ecosystem"
+targets = ["jellyflow-core"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."jellyflow-runtime"]
+path = "ecosystem/jellyflow-runtime"
+disposition = "deferred-ecosystem"
+targets = ["jellyflow-runtime"]
+boundary_role = "domain"
+migration_state = "present"
+publishable = true

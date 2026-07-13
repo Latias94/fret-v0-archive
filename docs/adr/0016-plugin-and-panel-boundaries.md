@@ -1,5 +1,19 @@
 # ADR 0016: Plugin and Panel Boundaries
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "superseded",
+  "superseded_by": [
+    "0335",
+    "0338"
+  ]
+}
+-->
+
+vNext supersession note (2026-07-12): ADRs 0335 and 0338 replace this Plugin boundary with
+transactional Extensions and the vNext package/host topology. The text below is historical context.
+
 
 ## Upstream references (non-normative)
 
@@ -9,7 +23,7 @@ Upstream sources:
 - Zed: https://github.com/zed-industries/zed
 
 See `docs/repo-ref.md` for the optional local snapshot policy and pinned SHAs.
-Status: Accepted
+Status: Superseded
 
 ## Context
 

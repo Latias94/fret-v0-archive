@@ -84,6 +84,10 @@ fn render(
         return;
     }
 
+    if std::env::var_os("FRET_WATCH_RESTART_TRIGGER_PATH").is_some() {
+        return;
+    }
+
     if !state.close_requested {
         state.close_requested = true;
         app.push_effect(Effect::Window(WindowRequest::Close(window)));

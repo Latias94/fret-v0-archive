@@ -17,27 +17,43 @@ See `docs/repo-ref.md` for the optional local snapshot policy and pinned SHAs.
 This document is a *living checklist* for what the `crates/fret-ui` runtime provides, why it
 exists, and which mature ecosystem reference we align with.
 
-It is intentionally **mechanism-only**: component policies and UI recipes belong in
-`ecosystem/fret-ui-kit` and `ecosystem/fret-ui-shadcn`.
+It is intentionally **mechanism-only**. In the vNext target, pure state belongs in
+`fret-ui-headless`, neutral interaction/composition policy belongs in `fret-ui-primitives`, and
+design-system policy belongs in recipe crates such as `fret-ui-shadcn`.
+
+ADRs 0334-0338 define the accepted target and begin with `Not implemented` alignment. Current code
+paths in this matrix describe the 0.1 characterization baseline that U2, U9, and U18 must preserve
+or deliberately close; they are not evidence that the vNext public surface exists.
 
 For a closure-oriented, module-by-module index (contracts → code → tests → demos), see:
 
 - `docs/ui-closure-map.md`
 
-## Layering (GPUI mapping)
+## vNext Layering (GPUI mapping)
 
 - `gpui` (runtime substrate) ≈ `crates/fret-ui`
-- `gpui-component/crates/ui` (policy + recipes) ≈ `ecosystem/fret-ui-kit` (infra) +
-  `ecosystem/fret-ui-shadcn` (taxonomy + recipes)
+- `gpui-component/crates/ui` (policy + recipes) is split across Fret's target headless,
+  primitives, and recipe owners.
 
-## 2026 convergence addendum
+## 2026 vNext convergence addendum
 
 The active convergence plan is
-`docs/plans/2026-07-03-001-refactor-ui-framework-phase3-retained-bridge-deletion-plan.md`. It
-follows the closed Phase 2 plan
-`docs/plans/2026-07-02-001-refactor-ui-framework-phase2-plan.md` and turns that closeout's retained
-bridges into explicit deletion work.
+`docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`. The earlier phase plans remain
+historical mechanism evidence; vNext absorbs their remaining scan, chunk-closure, and FlatCompat
+work.
 This addendum defines the runtime contract posture that the active plan implements.
+
+Public identity and internal mechanism identity are separate:
+
+- `Entity<T>` is the only public independently allocated mutable value identity and backs
+  `Entity<V: View>`.
+- `ResourceId` identifies a scoped ambient/shared slot and is not an Entity handle.
+- `GlobalElementId`, `StableNodeHandle`, `NodeId`, `ViewId`, and `BoundaryId` remain internal
+  element/tree/frame/boundary identities. None is a second user state model or may cross a code
+  epoch as a typed Entity value.
+- Every retained node, boundary product, scene/cache record, and queued descriptor must be
+  code-free. Patch-domain callbacks, vtables, futures, typed values, and drop glue live only in
+  owner/epoch registries or frame-local carriers cleared before a safe point.
 
 `crates/fret-ui` should stay broad internally but narrow publicly:
 
@@ -62,7 +78,7 @@ The convergence target is GPUI-aligned but Fret-owned:
 - `NodeId` is the current retained tree placement used by mechanisms that operate on the current
   tree. It does not substitute for declarative element identity, stable node liveness, or view
   identity.
-- `ViewId` is the primary maintainer vocabulary for dirty views. It is an independent
+- `ViewId` is the current 0.1 maintainer vocabulary for dirty execution boundaries. It is an independent
   window-scoped token allocated by `ViewBoundaryStore` from stable boundary keys, preferring
   `GlobalElementId` for declarative roots. The old `ViewId(pub NodeId)` wrapper and live-`NodeId`
   derived `ViewId` helper are deleted.
@@ -118,7 +134,7 @@ The convergence target is GPUI-aligned but Fret-owned:
   streams remain full upload until their resource and side-table closure gates, fallback reasons,
   and per-stream write-count/byte budgets are explicit.
 
-Compatibility bridge policy for the active plan:
+Current 0.1 bridge policy carried into vNext:
 
 - The deleted `ViewId(pub NodeId)` and `BoundaryId(NodeId)` wrappers must not return. Parent repair
   in normal paths, GC reachability as liveness proof, flat `Scene` as normal launch input,

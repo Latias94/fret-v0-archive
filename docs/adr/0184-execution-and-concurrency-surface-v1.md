@@ -1,5 +1,18 @@
 # ADR 0184: Execution and Concurrency Surface v1 (Dispatcher + Executors)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0336"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0336 converges public execution on owner-bound Task and
+Subscription with cancellation acknowledgement; patchable user work cannot detach. This vNext
+amendment is not implemented yet.
+
 
 ## Upstream references (non-normative)
 

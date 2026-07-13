@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "kind": "fret-vnext-u2-live-code-parent-deadline-smoke",
+  "recorded_date": "2026-07-12",
+  "status": "invalid-by-design",
+  "scope": "U2 one-attempt supervised-restart terminal-outcome protocol smoke",
+  "does_not_satisfy": [
+    "U2 test scenario 7",
+    "R33",
+    "AE15"
+  ],
+  "raw_artifacts": {
+    "measurement": {
+      "path": "target/fret-vnext/live-code-latency/restart-20260712T131058Z-79952/measurement.json",
+      "sha256": "dcd72bfffcc99b309bc89d8ecb11320d6a4dc057868703a985edd0c77a67a7c7"
+    },
+    "terminal_outcome": {
+      "path": "target/fret-vnext/live-code-latency/restart-20260712T131058Z-79952/outcome-restart-20260712T131058Z-79952-1-1.json",
+      "sha256": "407ce823be9514c63af2d9e0cdaa3ff88464816deef8c7b622f0991514634d33"
+    }
+  },
+  "observed_environment": {
+    "git_sha": "2d35b5e84ca5b4a000ac45d8379b7f615797f42a",
+    "git_dirty": true,
+    "target_triple": "aarch64-apple-darwin",
+    "display_online": true,
+    "display_asleep": true,
+    "power_mode": "AC Power"
+  },
+  "observed_result": {
+    "corpus": "render-once-body-edit",
+    "warmups": 0,
+    "samples": 1,
+    "run_id": 1,
+    "outcome": "right_censored",
+    "reason": "harness_timeout",
+    "build_exit_code": null,
+    "campaign_status": "invalid",
+    "p50_ms": null,
+    "p95_ms": null
+  },
+  "validated_protocol": [
+    "The public supervised watcher accepted the parent-assigned run ID and restarted the fixture after the atomic source save.",
+    "The child failed to acquire a presentable surface, so it emitted no committed-frame receipt.",
+    "The parent monotonic deadline atomically wrote a tuple-correlated terminal outcome with a nullable build exit code instead of losing the attempt.",
+    "The measurement artifact records separate committed and right-censor endpoints, preserves the raw outcome, and invalidates the campaign rather than computing percentiles."
+  ],
+  "required_before_formal_campaign": [
+    "Commit the U1/U2 foundation and bind the mechanism baseline to its immutable Git SHA.",
+    "Run on an explicitly awake online native display.",
+    "Record three committed warmups and thirty committed samples for each of the four corpus IDs with zero right-censored attempts."
+  ]
+}

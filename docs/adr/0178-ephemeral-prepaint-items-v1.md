@@ -1,5 +1,18 @@
 # ADR 0178: Ephemeral Prepaint Items (v1)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0336"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0336 preserves ephemeral prepaint ordering while requiring
+all retained frame products to be code-free and every frame-local carrier to drop before a live-code
+safe point. This vNext amendment is not implemented yet.
+
 Status: Accepted (v1 contract; implementation in progress)
 
 ## Context

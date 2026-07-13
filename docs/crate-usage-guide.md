@@ -6,6 +6,28 @@ This document is a **practical map** of the crates in this repository:
 - when you should depend on it,
 - and how to keep dependencies portable as your ecosystem grows.
 
+## vNext Target Surface (Accepted, Not Yet Implemented)
+
+Ordinary applications depend on `fret`. The taught control-plane vocabulary is `Entity`, `View`,
+`ViewCx`, `UpdateCx`, `RenderOnce`, `ComponentCx`, `IntoElement`, `Resource`, `Extension`,
+`ExtensionPoint`, `Task`, and `Subscription`.
+
+Advanced consumers depend directly on the owning portable/runtime/UI/render/host crates. Target
+hosts consume only backend-neutral render contracts; default wgpu and exactly one host are selected
+by `fret` composition. `fret-ui-shadcn` remains an official recipe surface and public `fretboard`
+owns scaffolds, diagnostics tooling, patch-manifest production, and restart supervision.
+
+The target does not include `fret-framework`, `fret-bootstrap`, `fret-ui-kit`, `fret-launch`,
+`fret-app`, `fret-ui-app`, `UiHost` generics, Plugin/install helpers, `AppUi`, `LocalState`, raw
+Model/Global, `IntoUiElement`, or app-driver assembly. They receive no vNext compatibility facade.
+
+## Current 0.1 Operational Guide (Migration Evidence)
+
+Everything below this heading documents the runnable 0.1 checkout until its owning migration unit
+lands. Commands and dependency paths remain useful for characterization and migration, but words
+such as "Golden Path", "stable", and "recommended" apply only to the current 0.1 generation and do
+not override ADRs 0334-0338.
+
 If you are a component author, start with:
 
 - `docs/component-author-guide.md`
@@ -73,7 +95,7 @@ Rust note:
 
 ## Quick rules of thumb
 
-### The 5 crate names to remember
+### The current 0.1 crate names to remember
 
 - `fret`: desktop-first batteries-included app entry point (recommended).
 - `fret-ui-shadcn`: default component surface (apps).

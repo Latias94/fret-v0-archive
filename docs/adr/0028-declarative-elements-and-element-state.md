@@ -1,5 +1,18 @@
 # ADR 0028: Declarative Element Tree and Cross-Frame Element State (GPUI-Style)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0334"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0334 preserves per-frame rebuilding and stable keys but
+moves persistent user state to Entity/Resource and requires an explicit Fragment for multiple
+roots. This vNext amendment is not implemented yet.
+
 
 ## Upstream references (non-normative)
 

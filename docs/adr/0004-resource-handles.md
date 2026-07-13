@@ -1,5 +1,18 @@
 # ADR 0004: Resource Handles and Ownership
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0338"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0338 preserves stable renderer resource handles and adds
+orthogonal target, binding, metrics, release-ticket, and acknowledgement generations at the
+host/render boundary. This vNext amendment is not implemented yet.
+
 
 ## Upstream references (non-normative)
 

@@ -1,5 +1,18 @@
 # ADR 0109: User-Facing Crate Surfaces and the Golden Path
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0338"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0338 retains `fret` as the sole taught facade but replaces
+framework/launch aggregates with direct focused owners for advanced consumers. This vNext amendment
+is not implemented yet.
+
 
 ## Upstream references (non-normative)
 

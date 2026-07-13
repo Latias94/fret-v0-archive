@@ -1,5 +1,18 @@
 # ADR 0034: Timers, Animation, and Redraw Scheduling (Event-Driven with Continuous Mode)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0336"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0336 preserves timer/frame scheduling but makes timer work
+owner/epoch-bound and rejects late results after closure. This vNext amendment is not implemented
+yet.
+
 
 ## Upstream references (non-normative)
 

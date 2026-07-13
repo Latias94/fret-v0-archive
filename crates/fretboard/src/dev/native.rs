@@ -5,6 +5,7 @@ use std::process::{Child, Command};
 use fret_core::time::{Duration, Instant, SystemTime};
 
 use super::contracts::DevNativeCommandArgs;
+use super::live_code_latency::{PendingWatchProbe, ProbePoll, WatchProbeCoordinator};
 use super::project::{NativeTargetKind, SelectedNativeTarget, resolve_native_target};
 use super::resolve_bool_override;
 
@@ -20,6 +21,9 @@ pub(crate) fn run_native_contract(args: DevNativeCommandArgs) -> Result<(), Stri
     let watch = resolve_bool_override(args.watch, args.no_watch).unwrap_or(false);
     let supervise = resolve_bool_override(args.supervise, args.no_supervise).unwrap_or(watch);
     let watch_poll_ms = Duration::from_millis(args.watch_poll_ms.unwrap_or(800));
+    if args.watch_probe_dir.is_some() && (!watch || !supervise) {
+        return Err("--watch-probe-dir requires supervised --watch mode".to_string());
+    }
     let target_label = format!("{}::{}", selected.package_name, selected.target_name);
 
     eprintln!(
@@ -79,6 +83,8 @@ pub(crate) fn run_native_contract(args: DevNativeCommandArgs) -> Result<(), Stri
             WorkspaceWatchOptions {
                 poll_interval: watch_poll_ms,
                 supervise,
+                probe_dir: args.watch_probe_dir,
+                probe_timeout: Duration::from_millis(args.watch_probe_timeout_ms),
             },
             RestartSupervisorOptions {
                 target_label,
@@ -107,10 +113,12 @@ fn configure_strict_runtime_env(cmd: &mut Command, strict_runtime: bool) {
     );
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct WorkspaceWatchOptions {
     poll_interval: Duration,
     supervise: bool,
+    probe_dir: Option<std::path::PathBuf>,
+    probe_timeout: Duration,
 }
 
 #[derive(Debug, Clone)]
@@ -144,8 +152,17 @@ fn dev_native_watch_build_and_run(
         watch.supervise
     );
 
-    let mut watcher = WorkspaceWatch::new(&selected.workspace_root, watch.poll_interval);
+    let mut probe_coordinator = watch
+        .probe_dir
+        .as_deref()
+        .map(|dir| WatchProbeCoordinator::new(&selected.workspace_root, dir, watch.probe_timeout))
+        .transpose()?;
+    let mut watcher = WorkspaceWatch::new(&selected.workspace_root, watch.poll_interval)?;
+    if let Some(coordinator) = probe_coordinator.as_ref() {
+        watcher.exclude_subtree(coordinator.artifact_dir());
+    }
     watcher.baseline()?;
+    let mut pending_probe: Option<PendingWatchProbe> = None;
 
     let restart_trigger_path = selected
         .workspace_root
@@ -154,13 +171,39 @@ fn dev_native_watch_build_and_run(
     ensure_restart_trigger_file_initialized(&restart_trigger_path)?;
 
     loop {
-        let status = build_cmd.status().map_err(|err| err.to_string())?;
+        verify_pending_watch_probe_source(
+            &probe_coordinator,
+            &mut pending_probe,
+            "source_changed_before_build",
+        )?;
+        let status = match build_cmd.status() {
+            Ok(status) => status,
+            Err(error) => {
+                if let (Some(coordinator), Some(probe)) =
+                    (probe_coordinator.as_ref(), pending_probe.take())
+                {
+                    coordinator.censor(&probe, "build_process_failed")?;
+                }
+                return Err(error.to_string());
+            }
+        };
         if !status.success() {
+            if let (Some(coordinator), Some(probe)) =
+                (probe_coordinator.as_ref(), pending_probe.take())
+            {
+                coordinator.censor_with_build_exit_code(&probe, "build_failed", status.code())?;
+            }
             eprintln!("error: build failed (status: {status})");
             eprintln!("  waiting for changes...");
             watcher.wait_for_change()?;
+            pending_probe = accept_watch_probe_after_change(&mut probe_coordinator)?;
             continue;
         }
+        verify_pending_watch_probe_source(
+            &probe_coordinator,
+            &mut pending_probe,
+            "source_changed_before_spawn",
+        )?;
 
         let exe = dev_native_exe_path(
             &selected.target_directory,
@@ -169,6 +212,11 @@ fn dev_native_watch_build_and_run(
             profile,
         );
         if !exe.is_file() {
+            if let (Some(coordinator), Some(probe)) =
+                (probe_coordinator.as_ref(), pending_probe.take())
+            {
+                coordinator.censor(&probe, "built_executable_missing")?;
+            }
             return Err(format!(
                 "expected built executable at `{}` but it was not found",
                 exe.display()
@@ -177,25 +225,52 @@ fn dev_native_watch_build_and_run(
 
         let mut crash_times: VecDeque<Instant> = VecDeque::new();
         let mut restarts = 0usize;
-        let mut child = spawn_native_run_process(
+        let mut child = match spawn_native_run_process(
             &exe,
             &selected.invocation_root,
             &build_env,
             &restart_trigger_path,
             &passthrough,
-        )?;
+            pending_probe.as_ref(),
+        ) {
+            Ok(child) => child,
+            Err(error) => {
+                if let (Some(coordinator), Some(probe)) =
+                    (probe_coordinator.as_ref(), pending_probe.take())
+                {
+                    coordinator.censor(&probe, "child_spawn_failed")?;
+                }
+                return Err(error);
+            }
+        };
+        let mut active_probe = pending_probe.take();
+        eprintln!("Watch: child started (pid={})", child.id());
         let mut start = Instant::now();
+        let mut watch_schedule = WatchPollSchedule::new(start, watch.poll_interval);
 
         loop {
-            if watcher.poll_changed()? {
+            poll_active_watch_probe(&probe_coordinator, &mut active_probe)?;
+
+            if watch_schedule.scan_is_due(Instant::now()) && watcher.poll_changed()? {
+                let next_probe = match accept_watch_probe_after_change(&mut probe_coordinator) {
+                    Ok(probe) => probe,
+                    Err(error) => {
+                        request_graceful_watch_restart(&mut child, &restart_trigger_path)?;
+                        finalize_probe_before_restart(&probe_coordinator, &mut active_probe)?;
+                        return Err(error);
+                    }
+                };
                 eprintln!("Watch: change detected, restarting...");
                 request_graceful_watch_restart(&mut child, &restart_trigger_path)?;
+                finalize_probe_before_restart(&probe_coordinator, &mut active_probe)?;
+                pending_probe = next_probe;
                 build_cmd =
                     recreate_build_command(&build_cmd, &selected.invocation_root, &build_env);
                 break;
             }
 
             if let Some(status) = child.try_wait().map_err(|err| err.to_string())? {
+                finalize_probe_after_child_exit(&probe_coordinator, &mut active_probe)?;
                 if status.success() || status.code() == Some(130) {
                     return Ok(());
                 }
@@ -228,12 +303,52 @@ fn dev_native_watch_build_and_run(
                     &build_env,
                     &restart_trigger_path,
                     &passthrough,
+                    None,
                 )?;
+                eprintln!("Watch: child restarted (pid={})", child.id());
                 start = Instant::now();
             }
 
-            std::thread::sleep(watch.poll_interval);
+            std::thread::sleep(
+                watch_schedule.sleep_interval(Instant::now(), active_probe.is_some()),
+            );
         }
+    }
+}
+
+fn probe_sleep_interval(probe_active: bool, watch_poll_interval: Duration) -> Duration {
+    if !probe_active {
+        return watch_poll_interval;
+    }
+
+    watch_poll_interval.min(Duration::from_millis(10))
+}
+
+#[derive(Debug, Clone, Copy)]
+struct WatchPollSchedule {
+    interval: Duration,
+    next_scan_at: Instant,
+}
+
+impl WatchPollSchedule {
+    fn new(now: Instant, interval: Duration) -> Self {
+        Self {
+            interval,
+            next_scan_at: now,
+        }
+    }
+
+    fn scan_is_due(&mut self, now: Instant) -> bool {
+        if now < self.next_scan_at {
+            return false;
+        }
+        self.next_scan_at = now + self.interval;
+        true
+    }
+
+    fn sleep_interval(&self, now: Instant, probe_active: bool) -> Duration {
+        probe_sleep_interval(probe_active, self.interval)
+            .min(self.next_scan_at.saturating_duration_since(now))
     }
 }
 
@@ -255,15 +370,101 @@ fn spawn_native_run_process(
     build_env: &CapturedEnv,
     restart_trigger_path: &Path,
     passthrough: &[String],
+    probe: Option<&PendingWatchProbe>,
 ) -> Result<Child, String> {
     let mut cmd = Command::new(exe);
     cmd.current_dir(invocation_root);
     apply_captured_env(&mut cmd, build_env);
     cmd.env("FRET_WATCH_RESTART_TRIGGER_PATH", restart_trigger_path);
+    if let Some(probe) = probe {
+        probe.configure_child(&mut cmd);
+    }
     if !passthrough.is_empty() {
         cmd.args(passthrough.iter());
     }
     cmd.spawn().map_err(|err| err.to_string())
+}
+
+fn accept_watch_probe_after_change(
+    coordinator: &mut Option<WatchProbeCoordinator>,
+) -> Result<Option<PendingWatchProbe>, String> {
+    coordinator
+        .as_mut()
+        .map(WatchProbeCoordinator::accept_next_save)
+        .transpose()
+}
+
+fn poll_active_watch_probe(
+    coordinator: &Option<WatchProbeCoordinator>,
+    active: &mut Option<PendingWatchProbe>,
+) -> Result<(), String> {
+    let (Some(coordinator), Some(probe)) = (coordinator.as_ref(), active.as_ref()) else {
+        return Ok(());
+    };
+    let poll = match coordinator.poll_completed(probe) {
+        Ok(poll) => poll,
+        Err(error) => {
+            let probe = active.take().expect("active watch probe checked above");
+            coordinator.censor(&probe, "invalid_committed_frame_ack")?;
+            eprintln!("warning: {error}");
+            return Ok(());
+        }
+    };
+    match poll {
+        ProbePoll::Pending => Ok(()),
+        ProbePoll::Committed => {
+            active.take();
+            Ok(())
+        }
+        ProbePoll::RightCensored => {
+            active.take();
+            Ok(())
+        }
+        ProbePoll::TimedOut => {
+            let probe = active.take().expect("active watch probe checked above");
+            coordinator.censor(&probe, "present_timeout")
+        }
+    }
+}
+
+fn verify_pending_watch_probe_source(
+    coordinator: &Option<WatchProbeCoordinator>,
+    pending: &mut Option<PendingWatchProbe>,
+    reason: &str,
+) -> Result<(), String> {
+    let Some(probe) = pending.as_ref() else {
+        return Ok(());
+    };
+    if let Err(error) = probe.verify_source_digest() {
+        eprintln!("warning: {error}");
+        let probe = pending.take().expect("pending watch probe checked above");
+        if let Some(coordinator) = coordinator.as_ref() {
+            coordinator.censor(&probe, reason)?;
+        }
+    }
+    Ok(())
+}
+
+fn finalize_probe_before_restart(
+    coordinator: &Option<WatchProbeCoordinator>,
+    active: &mut Option<PendingWatchProbe>,
+) -> Result<(), String> {
+    poll_active_watch_probe(coordinator, active)?;
+    if let (Some(coordinator), Some(probe)) = (coordinator.as_ref(), active.take()) {
+        coordinator.censor(&probe, "superseded_by_new_save")?;
+    }
+    Ok(())
+}
+
+fn finalize_probe_after_child_exit(
+    coordinator: &Option<WatchProbeCoordinator>,
+    active: &mut Option<PendingWatchProbe>,
+) -> Result<(), String> {
+    poll_active_watch_probe(coordinator, active)?;
+    if let (Some(coordinator), Some(probe)) = (coordinator.as_ref(), active.take()) {
+        coordinator.censor(&probe, "child_exit_before_commit")?;
+    }
+    Ok(())
 }
 
 fn ensure_restart_trigger_file_initialized(path: &Path) -> Result<(), String> {
@@ -335,15 +536,26 @@ fn profile_output_dir(profile: Option<&str>) -> String {
 struct WorkspaceWatch {
     root: std::path::PathBuf,
     poll_interval: Duration,
+    excluded_roots: Vec<std::path::PathBuf>,
     last_sig: Option<u64>,
 }
 
 impl WorkspaceWatch {
-    fn new(root: &Path, poll_interval: Duration) -> Self {
-        Self {
-            root: root.to_path_buf(),
+    fn new(root: &Path, poll_interval: Duration) -> Result<Self, String> {
+        let root = root.canonicalize().map_err(|error| {
+            format!("failed to resolve watch root `{}`: {error}", root.display())
+        })?;
+        Ok(Self {
+            root,
             poll_interval,
+            excluded_roots: Vec::new(),
             last_sig: None,
+        })
+    }
+
+    fn exclude_subtree(&mut self, path: &Path) {
+        if path.starts_with(&self.root) && !self.excluded_roots.iter().any(|root| root == path) {
+            self.excluded_roots.push(path.to_path_buf());
         }
     }
 
@@ -390,6 +602,13 @@ impl WorkspaceWatch {
 
             for entry in read_dir.flatten() {
                 let path = entry.path();
+                if self
+                    .excluded_roots
+                    .iter()
+                    .any(|excluded_root| path.starts_with(excluded_root))
+                {
+                    continue;
+                }
                 let file_name = entry.file_name();
                 let file_name = file_name.to_string_lossy();
 
@@ -540,12 +759,97 @@ fn print_repeated_crash_guidance(opts: &RestartSupervisorOptions, reason: &str) 
 #[cfg(test)]
 mod tests {
     use std::ffi::OsStr;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::process::Command;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use fret_core::time::{Duration, Instant};
 
     use super::{
-        NativeTargetKind, configure_strict_runtime_env, dev_native_exe_path, profile_output_dir,
+        NativeTargetKind, WatchPollSchedule, WorkspaceWatch, configure_strict_runtime_env,
+        dev_native_exe_path, probe_sleep_interval, profile_output_dir,
     };
+
+    fn temp_workspace(label: &str) -> PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system time should be after the epoch")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "fretboard-native-watch-{label}-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).expect("create temporary workspace");
+        root
+    }
+
+    #[test]
+    fn probe_sleep_interval_is_short_only_while_probe_is_active() {
+        assert_eq!(
+            probe_sleep_interval(true, Duration::from_millis(800)),
+            Duration::from_millis(10)
+        );
+        assert_eq!(
+            probe_sleep_interval(true, Duration::from_millis(2)),
+            Duration::from_millis(2)
+        );
+        assert_eq!(
+            probe_sleep_interval(false, Duration::from_millis(800)),
+            Duration::from_millis(800)
+        );
+    }
+
+    #[test]
+    fn active_probe_keeps_workspace_scans_on_the_watch_cadence() {
+        let start = Instant::now();
+        let watch_interval = Duration::from_millis(800);
+        let mut schedule = WatchPollSchedule::new(start, watch_interval);
+
+        assert!(schedule.scan_is_due(start));
+        assert!(!schedule.scan_is_due(start + Duration::from_millis(10)));
+        assert_eq!(
+            schedule.sleep_interval(start + Duration::from_millis(10), true),
+            Duration::from_millis(10)
+        );
+        assert_eq!(
+            schedule.sleep_interval(start + Duration::from_millis(799), true),
+            Duration::from_millis(1)
+        );
+        assert!(schedule.scan_is_due(start + watch_interval));
+    }
+
+    #[test]
+    fn workspace_watch_ignores_a_probe_subtree_inside_the_workspace() {
+        let root = temp_workspace("probe-exclusion");
+        let source = root.join("src/main.rs");
+        let probe_dir = root.join("artifacts/probe");
+        std::fs::create_dir_all(source.parent().expect("source parent"))
+            .expect("create source parent");
+        std::fs::create_dir_all(&probe_dir).expect("create probe directory");
+        std::fs::write(&source, "fn main() {}\n").expect("write source");
+
+        let canonical_probe = probe_dir.canonicalize().expect("canonical probe directory");
+        let mut watcher =
+            WorkspaceWatch::new(&root, Duration::from_millis(1)).expect("create workspace watcher");
+        watcher.exclude_subtree(&canonical_probe);
+        watcher.baseline().expect("record watcher baseline");
+
+        std::fs::write(probe_dir.join("outcome.json"), "probe-artifact")
+            .expect("write probe artifact");
+        assert!(
+            !watcher.poll_changed().expect("scan ignored probe artifact"),
+            "probe artifacts must not trigger a source restart"
+        );
+
+        std::fs::write(&source, "fn main() { println!(\"changed\"); }\n")
+            .expect("write changed source");
+        assert!(
+            watcher.poll_changed().expect("scan source mutation"),
+            "actual source changes must still trigger a restart"
+        );
+
+        let _ = std::fs::remove_dir_all(root);
+    }
 
     #[test]
     fn profile_output_dir_maps_dev_to_debug() {

@@ -1,4 +1,5 @@
 pub mod contracts;
+mod live_code_latency;
 mod native;
 mod project;
 mod web;

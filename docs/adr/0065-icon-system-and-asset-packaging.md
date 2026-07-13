@@ -14,6 +14,19 @@ See `docs/repo-ref.md` for the optional local snapshot policy and pinned SHAs.
 
 # ADR 0065: Icon System and Asset Packaging (SVG-First, Semantic Keys)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0335"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0335 preserves icon definitions and stable semantic IDs but
+makes pack installation an attributable Extension contribution instead of manual global mutation.
+This vNext amendment is not implemented yet.
+
 ## Status
 
 Accepted.

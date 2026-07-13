@@ -1,6 +1,19 @@
 # ADR 0090: Platform Backends (native + web)
 
-Status: Accepted
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "superseded",
+  "superseded_by": [
+    "0338"
+  ]
+}
+-->
+
+vNext supersession note (2026-07-12): ADR 0338 replaces the platform-backend split with focused
+native/web hosts and backend-neutral render ports. The historical target notes remain below.
+
+Status: Superseded
 
 ## Context
 

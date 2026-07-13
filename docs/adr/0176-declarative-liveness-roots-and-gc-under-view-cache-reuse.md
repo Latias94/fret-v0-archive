@@ -2,6 +2,19 @@ Status: Accepted
 
 # ADR 0176: Declarative Liveness Roots and GC Under ViewCache Reuse
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0336"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-12): ADR 0336 preserves liveness/GC outcomes but requires code-free
+retained roots and authoritative scan-free identity/membership indexes. This vNext amendment is not
+implemented yet.
+
 ## Context
 
 Fret's declarative element tree is rebuilt per-frame, while the `UiTree` is retained (ADR 0005, ADR 0028).
@@ -482,4 +495,3 @@ Success criteria:
     - `Window::mark_view_dirty` (~`window.rs:1466`)
     - `Window::use_keyed_state` / `with_global_id` (~`window.rs:2839`)
     - `Window::with_element_state` (~`window.rs:2840`)
-
