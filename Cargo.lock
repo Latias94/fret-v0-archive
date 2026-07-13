@@ -2850,6 +2850,7 @@ dependencies = [
  "serde",
  "serde_json",
  "slotmap",
+ "static_assertions",
  "thiserror 2.0.18",
 ]
 

@@ -73,11 +73,12 @@ def replacement_metadata(
     *,
     supersedes: list[str],
     amends: list[str],
+    alignment: str = "not-implemented",
 ) -> dict[str, object]:
     return {
         "schema_version": 1,
         "status": "accepted-vnext-contract-freeze",
-        "alignment": "not-implemented",
+        "alignment": alignment,
         "vnext_contract_domains": domains,
         "supersedes": supersedes,
         "amends": amends,
@@ -139,6 +140,42 @@ class AdrSupersessionTests(unittest.TestCase):
             write_valid_fixture(root)
 
             self.assertEqual([], check_fixture(root))
+
+    def test_replacement_alignment_can_advance_with_implementation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_valid_fixture(root)
+            write_adr(
+                root,
+                "0004",
+                metadata=replacement_metadata(
+                    ["public-authoring"],
+                    supersedes=["0001", "0002"],
+                    amends=["0003"],
+                    alignment="partially-aligned",
+                ),
+            )
+
+            self.assertEqual([], check_fixture(root))
+
+    def test_unknown_replacement_alignment_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_valid_fixture(root)
+            write_adr(
+                root,
+                "0004",
+                metadata=replacement_metadata(
+                    ["public-authoring"],
+                    supersedes=["0001", "0002"],
+                    amends=["0003"],
+                    alignment="mostly-done",
+                ),
+            )
+
+            violations = check_fixture(root)
+
+            self.assertIn("replacement-alignment", {item.rule for item in violations})
 
     def test_forward_only_supersession_edge_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

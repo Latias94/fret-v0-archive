@@ -29,7 +29,7 @@
     }
   ],
   "repro": {
-    "summary": "Exercise the concrete runtime owner and its repository boundaries before widening the current U3 slice.",
+    "summary": "Exercise scoped Resource ownership and migration on top of the completed U3 runtime kernel.",
     "commands": [
       "cargo nextest run -p fret-runtime",
       "python3 tools/check_layering.py",
@@ -59,7 +59,7 @@
     },
     {
       "name": "vnext-mechanism-baseline",
-      "command": "python3 tools/check_vnext_mechanism_baseline.py --verify-compiled-inventory"
+      "command": "python3 tools/check_vnext_mechanism_baseline.py --compare-ref 357e06e29e --verify-compiled-inventory"
     },
     {
       "name": "vnext-live-code-preflight",
@@ -67,7 +67,7 @@
     },
     {
       "name": "vnext-old-surface-ledger",
-      "command": "python3 tools/check_surface_policy.py --compare-ref <immutable-baseline-commit>"
+      "command": "python3 tools/check_surface_policy.py --compare-ref 357e06e29eed6ad78967e2c0973145e0e807ab7f"
     }
   ],
   "evidence": [
@@ -76,7 +76,11 @@
     "docs/workstreams/fret-vnext-architecture-refactor-v1/EVIDENCE_AND_GATES.md",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u2-live-code-campaign-2026-07-13.tar.gz",
     "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u2-live-code-preflight-recheck-2026-07-12.json",
-    "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u2-live-code-parent-deadline-smoke-2026-07-12.json"
+    "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u2-live-code-parent-deadline-smoke-2026-07-12.json",
+    "crates/fret-runtime/tests/application_lifecycle.rs",
+    "crates/fret-runtime/tests/code_epoch_ownership.rs",
+    "crates/fret-runtime/tests/entity_lifecycle.rs",
+    "crates/fret-runtime/tests/handler_registry.rs"
   ],
   "adr_refs": [
     "docs/adr/0334-public-authoring-and-element-lowering-v2.md",

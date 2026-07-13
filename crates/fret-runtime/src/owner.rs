@@ -1,0 +1,437 @@
+use std::cell::Cell;
+use std::num::NonZeroU64;
+use std::thread::ThreadId;
+
+use slotmap::SlotMap;
+
+use crate::code_epoch::CodeEpoch;
+
+slotmap::new_key_type! {
+    struct OwnerSlot;
+}
+
+thread_local! {
+    static NEXT_RUNTIME_SERIAL: Cell<u64> = const { Cell::new(1) };
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct RuntimeId {
+    thread: ThreadId,
+    serial: NonZeroU64,
+}
+
+impl RuntimeId {
+    pub(crate) fn allocate() -> Self {
+        let serial = NEXT_RUNTIME_SERIAL.with(|next| {
+            let current = next.get();
+            let following = current
+                .checked_add(1)
+                .expect("runtime identity overflow requires process restart");
+            next.set(following);
+            NonZeroU64::new(current).expect("runtime identity serial starts at one")
+        });
+        Self {
+            thread: std::thread::current().id(),
+            serial,
+        }
+    }
+}
+
+/// Generational identity for a runtime-owned lifetime domain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct OwnerId {
+    runtime: RuntimeId,
+    slot: OwnerSlot,
+}
+
+impl OwnerId {
+    fn new(runtime: RuntimeId, slot: OwnerSlot) -> Self {
+        Self { runtime, slot }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CodeOrigin {
+    owner: OwnerId,
+    epoch: CodeEpoch,
+}
+
+impl CodeOrigin {
+    pub const fn new(owner: OwnerId, epoch: CodeEpoch) -> Self {
+        Self { owner, epoch }
+    }
+
+    pub const fn owner(self) -> OwnerId {
+        self.owner
+    }
+
+    pub const fn epoch(self) -> CodeEpoch {
+        self.epoch
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum OwnerKind {
+    Runtime,
+    Entity,
+    Extension,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum OwnerState {
+    Open,
+    Closing,
+    Poisoned,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum OwnerError {
+    #[error("owner {owner:?} is stale")]
+    Stale { owner: OwnerId },
+    #[error("owner {owner:?} is closing")]
+    Closing { owner: OwnerId },
+    #[error("owner {owner:?} is poisoned")]
+    Poisoned { owner: OwnerId },
+    #[error("owner {owner:?} belongs to code epoch {expected:?}, not requested epoch {actual:?}")]
+    EpochMismatch {
+        owner: OwnerId,
+        expected: CodeEpoch,
+        actual: CodeEpoch,
+    },
+    #[error("owner {owner:?} is not closing")]
+    NotClosing { owner: OwnerId },
+    #[error("owner {owner:?} still has live children")]
+    HasChildren { owner: OwnerId },
+    #[error("the runtime root owner cannot be removed")]
+    RootOwner,
+    #[error("owner {owner:?} still has active code carriers")]
+    ActiveCarriers { owner: OwnerId },
+    #[error("owner {owner:?} has code that is already executing")]
+    BusyCode { owner: OwnerId },
+}
+
+struct OwnerRecord {
+    kind: OwnerKind,
+    state: OwnerState,
+    epoch: CodeEpoch,
+    parent: Option<OwnerSlot>,
+    first_child: Option<OwnerSlot>,
+    last_child: Option<OwnerSlot>,
+    previous_sibling: Option<OwnerSlot>,
+    next_sibling: Option<OwnerSlot>,
+}
+
+pub(crate) struct OwnerArena {
+    runtime: RuntimeId,
+    owners: SlotMap<OwnerSlot, OwnerRecord>,
+    root: OwnerId,
+}
+
+impl OwnerArena {
+    pub(crate) fn new(runtime: RuntimeId, epoch: CodeEpoch) -> Self {
+        let mut owners = SlotMap::with_key();
+        let root = OwnerId::new(
+            runtime,
+            owners.insert(OwnerRecord {
+                kind: OwnerKind::Runtime,
+                state: OwnerState::Open,
+                epoch,
+                parent: None,
+                first_child: None,
+                last_child: None,
+                previous_sibling: None,
+                next_sibling: None,
+            }),
+        );
+        Self {
+            runtime,
+            owners,
+            root,
+        }
+    }
+
+    pub(crate) fn root(&self) -> OwnerId {
+        self.root
+    }
+
+    pub(crate) fn create(
+        &mut self,
+        kind: OwnerKind,
+        parent: Option<OwnerId>,
+        epoch: CodeEpoch,
+    ) -> Result<OwnerId, OwnerError> {
+        let parent = parent.unwrap_or(self.root);
+        self.validate_user_origin(CodeOrigin::new(parent, epoch), epoch)?;
+        let previous_sibling = self
+            .owners
+            .get(parent.slot)
+            .expect("validated parent must remain live")
+            .last_child;
+
+        let slot = self.owners.insert(OwnerRecord {
+            kind,
+            state: OwnerState::Open,
+            epoch,
+            parent: Some(parent.slot),
+            first_child: None,
+            last_child: None,
+            previous_sibling,
+            next_sibling: None,
+        });
+        if let Some(previous_sibling) = previous_sibling {
+            self.owners
+                .get_mut(previous_sibling)
+                .expect("the previous sibling must remain live")
+                .next_sibling = Some(slot);
+        }
+        let parent_record = self
+            .owners
+            .get_mut(parent.slot)
+            .expect("validated parent must remain live");
+        parent_record.first_child.get_or_insert(slot);
+        parent_record.last_child = Some(slot);
+        let owner = OwnerId::new(self.runtime, slot);
+        Ok(owner)
+    }
+
+    pub(crate) fn kind(&self, owner: OwnerId) -> Result<OwnerKind, OwnerError> {
+        self.record(owner).map(|record| record.kind)
+    }
+
+    pub(crate) fn state(&self, owner: OwnerId) -> Result<OwnerState, OwnerError> {
+        self.record(owner).map(|record| record.state)
+    }
+
+    pub(crate) fn origin(&self, owner: OwnerId) -> Result<CodeOrigin, OwnerError> {
+        self.record(owner)
+            .map(|record| CodeOrigin::new(owner, record.epoch))
+    }
+
+    pub(crate) fn begin_close_subtree(
+        &mut self,
+        owner: OwnerId,
+    ) -> Result<Vec<OwnerId>, OwnerError> {
+        if owner == self.root {
+            return Err(OwnerError::RootOwner);
+        }
+        let origin = self.origin(owner)?;
+        self.validate_user_origin(origin, origin.epoch())?;
+        let order = self.subtree_postorder(owner)?;
+        for candidate in &order {
+            match self.record(*candidate)?.state {
+                OwnerState::Open => {}
+                OwnerState::Closing => return Err(OwnerError::Closing { owner: *candidate }),
+                OwnerState::Poisoned => return Err(OwnerError::Poisoned { owner: *candidate }),
+            }
+        }
+        for candidate in &order {
+            self.record_mut(*candidate)?.state = OwnerState::Closing;
+        }
+        Ok(order)
+    }
+
+    pub(crate) fn finish_close_order(&mut self, order: &[OwnerId]) -> Result<(), OwnerError> {
+        for candidate in order {
+            self.finish_close_one(*candidate)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn closing_subtree_postorder(
+        &self,
+        owner: OwnerId,
+    ) -> Result<Vec<OwnerId>, OwnerError> {
+        let order = self.subtree_postorder(owner)?;
+        for candidate in &order {
+            let record = self.record(*candidate)?;
+            match record.state {
+                OwnerState::Open => return Err(OwnerError::NotClosing { owner: *candidate }),
+                OwnerState::Poisoned => return Err(OwnerError::Poisoned { owner: *candidate }),
+                OwnerState::Closing => {}
+            }
+        }
+        Ok(order)
+    }
+
+    pub(crate) fn subtree_postorder(&self, owner: OwnerId) -> Result<Vec<OwnerId>, OwnerError> {
+        self.record(owner)?;
+        let mut order = Vec::new();
+        let mut stack = vec![(owner.slot, false)];
+        while let Some((slot, expanded)) = stack.pop() {
+            if expanded {
+                order.push(OwnerId::new(self.runtime, slot));
+                continue;
+            }
+            stack.push((slot, true));
+            let mut child = self
+                .owners
+                .get(slot)
+                .expect("a traversed owner must remain live")
+                .last_child;
+            while let Some(child_slot) = child {
+                stack.push((child_slot, false));
+                child = self
+                    .owners
+                    .get(child_slot)
+                    .expect("a linked child must remain live")
+                    .previous_sibling;
+            }
+        }
+        Ok(order)
+    }
+
+    pub(crate) fn begin_shutdown(&mut self) -> Vec<OwnerId> {
+        let order = self
+            .subtree_postorder(self.root)
+            .expect("the runtime root must remain live until shutdown");
+        for owner in &order {
+            let record = self
+                .record_mut(*owner)
+                .expect("shutdown owner traversal must remain stable");
+            if record.state == OwnerState::Open {
+                record.state = OwnerState::Closing;
+            }
+        }
+        order
+    }
+
+    pub(crate) fn poison(&mut self, owner: OwnerId) {
+        if owner.runtime == self.runtime
+            && let Some(record) = self.owners.get_mut(owner.slot)
+        {
+            record.state = OwnerState::Poisoned;
+        }
+    }
+
+    pub(crate) fn validate_user_origin(
+        &self,
+        origin: CodeOrigin,
+        current_epoch: CodeEpoch,
+    ) -> Result<(), OwnerError> {
+        let record = self.record(origin.owner())?;
+        self.validate_epoch(origin, record)?;
+        if origin.epoch() != current_epoch {
+            return Err(OwnerError::EpochMismatch {
+                owner: origin.owner(),
+                expected: current_epoch,
+                actual: origin.epoch(),
+            });
+        }
+        let mut candidate = Some(origin.owner().slot);
+        while let Some(slot) = candidate {
+            let owner = OwnerId::new(self.runtime, slot);
+            let record = self
+                .owners
+                .get(slot)
+                .expect("a linked owner ancestor must remain live");
+            match record.state {
+                OwnerState::Open => candidate = record.parent,
+                OwnerState::Closing => return Err(OwnerError::Closing { owner }),
+                OwnerState::Poisoned => return Err(OwnerError::Poisoned { owner }),
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_epoch(&self, origin: CodeOrigin, record: &OwnerRecord) -> Result<(), OwnerError> {
+        if record.epoch == origin.epoch() {
+            Ok(())
+        } else {
+            Err(OwnerError::EpochMismatch {
+                owner: origin.owner(),
+                expected: record.epoch,
+                actual: origin.epoch(),
+            })
+        }
+    }
+
+    fn finish_close_one(&mut self, owner: OwnerId) -> Result<(), OwnerError> {
+        let record = self.record(owner)?;
+        match record.state {
+            OwnerState::Open => return Err(OwnerError::NotClosing { owner }),
+            OwnerState::Poisoned => return Err(OwnerError::Poisoned { owner }),
+            OwnerState::Closing => {}
+        }
+        if record.first_child.is_some() {
+            return Err(OwnerError::HasChildren { owner });
+        }
+        let parent = record.parent;
+        let previous_sibling = record.previous_sibling;
+        let next_sibling = record.next_sibling;
+        self.owners.remove(owner.slot);
+
+        if let Some(previous_sibling) = previous_sibling {
+            self.owners
+                .get_mut(previous_sibling)
+                .expect("a linked previous sibling must remain live")
+                .next_sibling = next_sibling;
+        }
+        if let Some(next_sibling) = next_sibling {
+            self.owners
+                .get_mut(next_sibling)
+                .expect("a linked next sibling must remain live")
+                .previous_sibling = previous_sibling;
+        }
+        if let Some(parent) = parent {
+            let parent = self
+                .owners
+                .get_mut(parent)
+                .expect("a child owner cannot outlive its parent");
+            if parent.first_child == Some(owner.slot) {
+                parent.first_child = next_sibling;
+            }
+            if parent.last_child == Some(owner.slot) {
+                parent.last_child = previous_sibling;
+            }
+        }
+        Ok(())
+    }
+
+    fn record(&self, owner: OwnerId) -> Result<&OwnerRecord, OwnerError> {
+        if owner.runtime != self.runtime {
+            return Err(OwnerError::Stale { owner });
+        }
+        self.owners
+            .get(owner.slot)
+            .ok_or(OwnerError::Stale { owner })
+    }
+
+    fn record_mut(&mut self, owner: OwnerId) -> Result<&mut OwnerRecord, OwnerError> {
+        if owner.runtime != self.runtime {
+            return Err(OwnerError::Stale { owner });
+        }
+        self.owners
+            .get_mut(owner.slot)
+            .ok_or(OwnerError::Stale { owner })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ten_thousand_root_siblings_unlink_without_topology_repair_scans() {
+        let epoch = CodeEpoch::initial();
+        let mut owners = OwnerArena::new(RuntimeId::allocate(), epoch);
+        let children: Vec<_> = (0..10_000)
+            .map(|_| owners.create(OwnerKind::Extension, None, epoch).unwrap())
+            .collect();
+
+        for child in &children {
+            owners.begin_close_subtree(*child).unwrap();
+            let order = owners.closing_subtree_postorder(*child).unwrap();
+            owners.finish_close_order(&order).unwrap();
+        }
+
+        for child in children {
+            assert!(matches!(owners.state(child), Err(OwnerError::Stale { .. })));
+        }
+        let root = owners.record(owners.root()).unwrap();
+        assert!(root.first_child.is_none());
+        assert!(root.last_child.is_none());
+    }
+}

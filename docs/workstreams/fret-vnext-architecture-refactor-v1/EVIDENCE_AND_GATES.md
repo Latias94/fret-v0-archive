@@ -219,6 +219,71 @@ digest is `f29617f8cf8f9fe31782789ae4f0bc7a18fd97c1e2c12e03e1faac9119941194`.
 - U2 is complete. U3 may begin from the frozen foundation, monotonic migration ledgers, and formal
   supervised-restart baseline.
 
+## U3 evidence (complete 2026-07-13)
+
+### Runtime ownership and lifecycle gates
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-runtime` | Pass: 198 tests across 6 binaries | `crates/fret-runtime/src/`, `crates/fret-runtime/tests/` |
+| `cargo clippy -p fret-runtime --all-targets -- -D warnings` | Pass | `crates/fret-runtime/` |
+| `cargo fmt --all -- --check` | Pass | Workspace |
+| `python3 -m unittest tools.test_check_adr_supersession -v` | Pass: 17 tests, including valid alignment advancement and unknown-alignment rejection | `tools/test_check_adr_supersession.py` |
+| `python3 tools/check_adr_supersession.py` | Pass: replacement, amendment, active-domain, and implementation-alignment metadata coherent | `tools/check_adr_supersession.py`, ADRs 0334 and 0336 |
+| `python3 .agents/skills/fret_skills.py validate --strict --check-anchors --check-symbols` | Pass: 19 skills checked | `.agents/skills/` |
+| `python3 tools/check_workstream_catalog.py` | Pass: 544 dedicated directories and 47 standalone notes | `docs/workstreams/README.md` |
+| `python3 tools/check_layering.py` | Pass: 102 package roles and declared dependency edges checked | `docs/dependency-policy.md` |
+| `python3 tools/check_vnext_topology.py` | Pass: 102 classified packages; 22 app-only packages have explicit CI profiles | `tools/vnext/package_disposition.toml` |
+| `python3 tools/check_surface_policy.py --compare-ref 357e06e29eed6ad78967e2c0973145e0e807ab7f` | Pass: no old-surface allowance growth | `tools/vnext/legacy_surface_allowance.toml` |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 357e06e29e --verify-compiled-inventory` | Pass: immutable mechanism manifest and compiled test inventory preserved | `tools/vnext/mechanism_baseline.toml` |
+| `cargo tree -p fret-runtime -e normal --depth 1` | Pass: no pre-vNext application, backend, host, renderer, or ecosystem dependency | `crates/fret-runtime/Cargo.toml` |
+| `git diff --check` | Pass | Working tree |
+
+### Scenario closure
+
+1. `owner_close_and_generation_reuse_leave_old_identity_stale` and the runtime-scoped identity
+   tests prove generation reuse, wrong-Application rejection, and stale lookup failure.
+2. Handler invocation plus Entity read/update tests prove active execution accounting returns to
+   zero after normal return and panic; ledger duplicate-unregister injection permanently poisons
+   zero certification instead of underflowing or reporting a false zero.
+3. `stale_handler_cannot_call_replacement_in_a_reused_slot` proves owner/epoch validation precedes
+   route and slot dispatch, so a stale `HandlerId` cannot invoke replacement code.
+4. Parent/child/grandchild closure is atomically fenced, handler teardown is descendants-first, new
+   registration and entry fail closed, and existing frame leases delay final owner removal.
+5. Entity coverage proves independent typed identity, strong/weak release, observation and targeted
+   change reporting, reentrant access failure, wrong-Application rejection, handler-target staleness,
+   and restoration before panic resumes.
+6. The frame canary names its owner, epoch, carrier kind, and static diagnostic label while blocking
+   epoch zero; poisoned accounting cannot authenticate zero even after the visible carrier is gone.
+7. `cargo tree` plus layering prove the vNext Application is owned by `fret-runtime` without a
+   pre-vNext application dependency or forwarding path. The old package remains physically present and
+   isolated for migration; U23 still owns deletion.
+
+Additional hardening covers origin-bearing command/effect queue leases and typed drain rejections,
+Entity-owned handler teardown before typed state, explicit RuntimeInner destruction order, continued
+cleanup after one or multiple destructor panics, O(1) sibling unlink, owner-indexed handler removal,
+owner-indexed carrier closure checks, deferred Entity subtree reaping until every descendant carrier
+releases, and mandatory Application origin revalidation at final command/effect dispatch. ADR 0334
+and ADR 0336 advance to `Partially aligned` with current code/test anchors; their
+U4/U6/U8-U10/U13/U19 gaps remain explicit.
+
+The U3 simplification pass removed redundant owner counts and `!Send` markers, centralized Entity
+access restoration, reused owner postorder, consumed registry indexes directly, retained accepted
+queue allocations, drained Entity slots directly, and removed dynamic per-frame label conversion.
+Static `assert_not_impl_any!` tests preserve main-thread-only Application, Entity, context, and
+handler contracts.
+
+### U3 closeout
+
+- `fret-runtime` is the sole vNext Application owner and has no pre-vNext application dependency.
+- All seven U3 scenarios and applicable Runtime semantics, boundary, old-surface, mechanism, ADR,
+  formatting, clippy, and workstream gates have observed passing results.
+- This slice does not claim scoped Resources, Extension transactions, async quiescence, code-free
+  retention, a complete safe point, or old-epoch-zero proof. Those remain dependency-ordered U4-U10
+  work.
+- U3 is complete. U4 may build scoped Resources on the generational owner, Entity, registry, lease,
+  queue, and census substrate.
+
 ## Review tail
 
 Before final closeout, run simplification and independent code review over the full diff, apply

@@ -62,8 +62,10 @@ vNext decision relations use one machine-readable JSON comment per participating
 ```
 
 Replacement ADRs declare `supersedes`/`amends`; historical ADRs declare the matching
-`superseded_by`/`amended_by`. Arrays are sorted and primary amendments have exactly one owner. Check
-the complete graph with:
+`superseded_by`/`amended_by`. Their machine-readable alignment advances through
+`not-implemented`, `partially-aligned`, `aligned-with-known-gaps`, or `aligned` only when the ADR and
+alignment matrix name current code and test evidence. Arrays are sorted and primary amendments have
+exactly one owner. Check the complete graph with:
 
 ```bash
 python3 tools/check_adr_supersession.py
@@ -304,9 +306,9 @@ package graph. Use `rg` to drill down from them and ADR 0338 to determine the ta
 
 Implementation priority is ADRs 0334-0338 in dependency order through the active vNext workstream.
 Existing layout, focus, input, text, paint, semantics, docking, and renderer ADRs remain mechanism
-constraints where they do not conflict with the vNext metadata graph. The five replacement ADRs
-must stay `Not implemented` until their required code/tests exist; coherence fixtures and plans are
-contract feasibility evidence, not implementation alignment.
+constraints where they do not conflict with the vNext metadata graph. The replacement ADRs may
+advance beyond `Not implemented` only when their required code/tests exist; coherence fixtures and
+plans are contract feasibility evidence, not implementation alignment.
 
 ## Organization Policy
 

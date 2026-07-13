@@ -11,7 +11,7 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
 
 - [x] **U1 - Freeze vNext contracts and active truth**
 - [x] **U2 - Lock baselines, package roles, and migration gates**
-- [ ] **U3 - Establish concrete runtime and epoch ownership**
+- [x] **U3 - Establish concrete runtime and epoch ownership**
 - [ ] **U4 - Implement scoped Resources**
 - [ ] **U5 - Implement transactional Extensions**
 - [ ] **U6 - Make Task and Subscription quiescent**
@@ -37,14 +37,13 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
 
 ## Current slice
 
-- Make `fret-runtime` the sole vNext application container without depending on or forwarding the
-  pre-vNext application implementation.
-- Add generational owner identity, checked `CodeEpoch`, scoped owner state, active-code leases, and
-  census diagnostics by owner, epoch, and carrier category.
-- Add typed `Entity<T>` strong/weak identity with targeted mutation, observation, stale-generation
-  rejection, and deterministic last-strong release.
-- Add the epoch-owned handler registry and prove that stale queued `HandlerId` values cannot invoke
-  a replacement handler in a reused slot.
-- Close U3 with focused runtime lifecycle tests plus layering, surface, mechanism, fmt, clippy, and
-  workspace regression gates; keep physical deletion of the pre-vNext application crate reserved
-  for U23.
+- Implement U4 scoped App, Workspace, and Window Resource owners without widening Entity into
+  ambient state.
+- Give Resource slots stable explicit identity; keep `TypeId` epoch-local and out of snapshots,
+  diagnostics correlation, and cross-epoch matching.
+- Implement nearest-scope lookup, observation, Window-to-Workspace reattachment, and deterministic
+  invalidation of only affected consumers.
+- Define code-free versioned snapshots and migration registries that serialize under the old epoch,
+  drop typed state before zero, and restore only through new-epoch code.
+- Close U4 with scope, observation, migration, stale-generation, panic, and wrong-schema tests plus
+  the cumulative U3 runtime, ADR, layering, surface, mechanism, fmt, and clippy gates.

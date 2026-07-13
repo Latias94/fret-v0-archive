@@ -24,28 +24,36 @@
 
 pub mod action;
 pub mod action_payload;
+pub mod application;
 mod asset_reload;
 pub mod asset_resolver;
 pub mod capabilities;
+pub mod census;
 pub mod clipboard_diagnostics;
+pub mod code_epoch;
+mod code_registry;
 pub mod command;
 pub mod command_dispatch_diagnostics;
 pub mod commands;
 pub mod docking_settings;
 pub mod drag;
 pub mod effect;
+pub mod entity;
 pub mod execution;
 pub mod font_bootstrap;
 pub mod font_catalog;
 pub mod font_catalog_cache;
 #[cfg(test)]
 mod font_config_tests;
+pub mod handler;
 mod injected_event_scope;
 pub mod input;
 pub mod interaction_diagnostics;
 pub mod keymap;
 pub mod menu;
 pub mod model;
+pub mod origin_queue;
+pub mod owner;
 pub mod platform_completion;
 pub mod platform_text_input;
 pub mod redraw_request_diagnostics;
@@ -121,6 +129,7 @@ pub use drag::{
 };
 pub use effect::DiagIncomingOpenItem;
 pub use effect::{CreateWindowKind, CreateWindowRequest, Effect, WindowRequest};
+pub use entity::{Entity, UpdateCx};
 pub use execution::{
     DispatchPriority, Dispatcher, DispatcherHandle, InboxDrain, InboxDrainHost, InboxDrainRegistry,
     Runnable,

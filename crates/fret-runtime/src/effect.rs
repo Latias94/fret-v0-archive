@@ -1,5 +1,8 @@
 use std::time::Duration;
 
+use crate::application::Application;
+use crate::census::CodeLease;
+use crate::origin_queue::RejectedOrigin;
 use crate::window_chrome::WindowResizeDirection;
 use crate::window_style::{WindowRole, WindowStyleRequest};
 use crate::{
@@ -11,7 +14,60 @@ use fret_core::{
     FileDialogOptions, ImageColorInfo, ImageId, Rect, RectPx, WindowAnchor,
 };
 
+use crate::owner::CodeOrigin;
 use crate::{CommandId, MenuBar};
+
+pub struct OriginatedEffect {
+    origin: CodeOrigin,
+    payload: Effect,
+    _queue_lease: CodeLease,
+}
+
+impl OriginatedEffect {
+    pub(crate) fn new(origin: CodeOrigin, payload: Effect, queue_lease: CodeLease) -> Self {
+        Self {
+            origin,
+            payload,
+            _queue_lease: queue_lease,
+        }
+    }
+
+    pub fn origin(&self) -> CodeOrigin {
+        self.origin
+    }
+
+    pub fn payload(&self) -> &Effect {
+        &self.payload
+    }
+
+    pub fn dispatch<R>(
+        self,
+        app: &mut Application,
+        dispatch: impl FnOnce(&mut Application, CodeOrigin, Effect) -> R,
+    ) -> Result<R, Box<RejectedOrigin<Self>>> {
+        if let Err(reason) = app.validate_origin(self.origin) {
+            return Err(Box::new(RejectedOrigin::new(self.origin, reason, self)));
+        }
+        let Self {
+            origin,
+            payload,
+            _queue_lease,
+        } = self;
+        let result = dispatch(app, origin, payload);
+        drop(_queue_lease);
+        Ok(result)
+    }
+}
+
+impl std::fmt::Debug for OriginatedEffect {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("OriginatedEffect")
+            .field("origin", &self.origin)
+            .field("payload", &self.payload)
+            .finish()
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum DiagIncomingOpenItem {
@@ -29,8 +85,7 @@ pub enum DiagIncomingOpenItem {
 #[derive(Debug, Clone, PartialEq)]
 /// Effects emitted by the portable runtime surface.
 ///
-/// Effects are collected by the host (e.g. `fret-app::App`) and are expected to be handled by a
-/// runner/backend integration layer (native or web).
+/// Effects are collected by the vNext runtime application container and handled by a target host.
 ///
 /// ## Completion events (runner contract)
 ///

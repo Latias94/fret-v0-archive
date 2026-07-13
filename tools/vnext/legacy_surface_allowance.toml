@@ -58059,13 +58059,11 @@ root = "crates/fret-runtime"
 path = "crates/fret-runtime/src/effect.rs"
 rule = "compat.fret-app"
 baseline = 1
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "ec818e714a9f68da90924180de75896357544d8f259f6a55e801ccb244d06f15",
 ]
-allowance_fingerprints = [
-  "ec818e714a9f68da90924180de75896357544d8f259f6a55e801ccb244d06f15",
-]
+allowance_fingerprints = []
 
 [[allowances]]
 root = "crates/fret-runtime"

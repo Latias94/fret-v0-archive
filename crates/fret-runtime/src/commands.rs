@@ -1,6 +1,85 @@
 use std::{collections::HashMap, sync::Arc};
 
+use fret_core::AppWindowId;
+
+use crate::application::Application;
+use crate::census::CodeLease;
+use crate::origin_queue::RejectedOrigin;
+use crate::owner::CodeOrigin;
 use crate::{CommandId, DefaultKeybinding, WhenExpr};
+
+pub struct OriginatedCommand {
+    origin: CodeOrigin,
+    window: Option<AppWindowId>,
+    command: CommandId,
+    _queue_lease: CodeLease,
+}
+
+impl OriginatedCommand {
+    pub(crate) fn new(
+        origin: CodeOrigin,
+        window: Option<AppWindowId>,
+        command: CommandId,
+        queue_lease: CodeLease,
+    ) -> Self {
+        Self {
+            origin,
+            window,
+            command,
+            _queue_lease: queue_lease,
+        }
+    }
+
+    pub fn origin(&self) -> CodeOrigin {
+        self.origin
+    }
+
+    pub fn window(&self) -> Option<AppWindowId> {
+        self.window
+    }
+
+    pub fn command(&self) -> &CommandId {
+        &self.command
+    }
+
+    pub fn dispatch<R>(
+        self,
+        app: &mut Application,
+        dispatch: impl FnOnce(&mut Application, CodeOrigin, Option<AppWindowId>, CommandId) -> R,
+    ) -> Result<R, Box<RejectedOrigin<Self>>> {
+        if let Err(reason) = app.validate_origin(self.origin) {
+            return Err(Box::new(RejectedOrigin::new(self.origin, reason, self)));
+        }
+        let Self {
+            origin,
+            window,
+            command,
+            _queue_lease,
+        } = self;
+        let result = dispatch(app, origin, window, command);
+        drop(_queue_lease);
+        Ok(result)
+    }
+}
+
+impl std::fmt::Debug for OriginatedCommand {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("OriginatedCommand")
+            .field("origin", &self.origin)
+            .field("window", &self.window)
+            .field("command", &self.command)
+            .finish()
+    }
+}
+
+impl PartialEq for OriginatedCommand {
+    fn eq(&self, other: &Self) -> bool {
+        self.origin == other.origin && self.window == other.window && self.command == other.command
+    }
+}
+
+impl Eq for OriginatedCommand {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 /// A command that should be forwarded to the host OS when supported (e.g. menu integration).

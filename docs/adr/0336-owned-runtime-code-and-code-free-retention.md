@@ -4,7 +4,7 @@
 {
   "schema_version": 1,
   "status": "accepted-vnext-contract-freeze",
-  "alignment": "not-implemented",
+  "alignment": "partially-aligned",
   "vnext_contract_domains": [
     "code-free-retention",
     "runtime-code-ownership",
@@ -39,7 +39,7 @@
 
 Status: Accepted (vNext contract freeze)
 
-Alignment: Not implemented
+Alignment: Partially aligned
 
 Date: 2026-07-12
 
@@ -408,7 +408,25 @@ Those belong to ADRs 0335, 0337, and 0338.
 
 ## Required Evidence and Gates
 
-Implementation remains `Not implemented` until all of these pass:
+The contract is now `Partially aligned`. U3 implements the shared ownership kernel rather than a
+patch coordinator or retained-product claim:
+
+- runtime-scoped generational `OwnerId`, monotonic checked `CodeEpoch`, mandatory `CodeOrigin`,
+  atomic descendant fencing, and descendants-first owner teardown in
+  `crates/fret-runtime/src/{owner.rs,code_epoch.rs,application.rs}`;
+- a generational owner/epoch handler registry plus origin-bearing command/effect queues that reject
+  stale or closing origins before dispatch in
+  `crates/fret-runtime/src/{code_registry.rs,handler.rs,origin_queue.rs,commands.rs,effect.rs}`;
+- carrier accounting for active execution, frame leases, typed Entity state, code registries, and
+  origin queues, including permanent ledger poison on duplicate unregister or inconsistent counts,
+  in `crates/fret-runtime/src/census.rs`;
+- unwind-safe Entity/handler execution and panic-aware reverse teardown that finishes independent
+  cleanup before resuming the first panic;
+- focused proof in `crates/fret-runtime/tests/{application_lifecycle,code_epoch_ownership,
+  entity_lifecycle,handler_registry}.rs`, including stale-generation, false-zero, parent-subtree,
+  drop-panic, queue rejection, and 10,000-sibling unlink outcomes.
+
+Full alignment still requires all of these to pass:
 
 - carrier canaries for every taxonomy category and a category-complete census fixture;
 - sealed code-free compile tests and negative tests for closures, trait objects, typed `Any`, user
@@ -427,6 +445,11 @@ Implementation remains `Not implemented` until all of these pass:
 - warmed 10k identity/membership tests with zero parent-repair or retained-subtree scans;
 - diagnostics that report owner, epoch, carrier kind, count, creation category, deadline, and
   recovery decision without serializing application payloads.
+
+U6 owns Task/Subscription cancellation and acknowledgement, U9 owns code-free retained products,
+U10 owns complete safe-point and old-epoch-zero coordination, and U13/U19 own external host
+registration fencing. Until those slices land, the U3 census must not be described as a complete
+safe point or live-code proof.
 
 ## Current Evidence Requiring Replacement
 

@@ -10,7 +10,7 @@ Replacement ADR metadata:
     {
       "schema_version": 1,
       "status": "accepted-vnext-contract-freeze",
-      "alignment": "not-implemented",
+      "alignment": "partially-aligned",
       "vnext_contract_domains": ["element-lowering", "public-authoring"],
       "supersedes": ["0031", "0039"],
       "amends": ["0028"]
@@ -72,6 +72,14 @@ VALID_METADATA_KEYS = frozenset(
 )
 VALID_METADATA_STATUSES = frozenset(
     {"accepted-vnext-contract-freeze", "superseded"}
+)
+VALID_REPLACEMENT_ALIGNMENTS = frozenset(
+    {
+        "not-implemented",
+        "partially-aligned",
+        "aligned-with-known-gaps",
+        "aligned",
+    }
 )
 
 
@@ -674,12 +682,13 @@ def check_adr_supersession(
                     "'accepted-vnext-contract-freeze'",
                 )
             )
-        if metadata.alignment != "not-implemented":
+        if metadata.alignment not in VALID_REPLACEMENT_ALIGNMENTS:
             violations.append(
                 _violation(
                     "replacement-alignment",
                     metadata.path,
-                    f"replacement ADR {adr_id} must use alignment 'not-implemented'",
+                    f"replacement ADR {adr_id} alignment must be one of "
+                    f"{sorted(VALID_REPLACEMENT_ALIGNMENTS)}; found {metadata.alignment!r}",
                 )
             )
 

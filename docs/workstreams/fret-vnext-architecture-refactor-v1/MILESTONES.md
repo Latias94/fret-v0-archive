@@ -18,10 +18,13 @@ Units: U2-U6.
 Exit when mechanism baselines are frozen and the runtime owns Entity identity, scoped Resources,
 transactional Extensions, owner/epoch classification, and quiescent Task/Subscription lifecycles.
 
-Current evidence: U2 is complete. The immutable manifests bind to foundation commit `ed8bb2934c`,
-their dedicated binding commit is `357e06e29e`, and both first-introduction and ordinary comparison
-paths pass. The formal native campaign from clean commit `a4364c4ef4` recorded all 132 attempts as
-committed with zero censorship. U3 is the current slice.
+Current evidence: U2 and U3 are complete. The immutable manifests bind to foundation commit
+`ed8bb2934c`, their dedicated binding commit is `357e06e29e`, and both first-introduction and
+ordinary comparison paths pass. The formal native campaign from clean commit `a4364c4ef4` recorded
+all 132 attempts as committed with zero censorship. `fret-runtime` now owns the concrete vNext
+Application, generational Entity/Owner identity, checked CodeEpoch origins, handler and queue
+fencing, core carrier census, and panic-aware descendants-first teardown. U4 scoped Resources is
+the current slice.
 
 ## M2 - Authoring and retained execution
 

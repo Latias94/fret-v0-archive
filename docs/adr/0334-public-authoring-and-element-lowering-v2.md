@@ -4,7 +4,7 @@
 {
   "schema_version": 1,
   "status": "accepted-vnext-contract-freeze",
-  "alignment": "not-implemented",
+  "alignment": "partially-aligned",
   "vnext_contract_domains": [
     "element-lowering",
     "entity-view-identity",
@@ -35,7 +35,7 @@
 
 Status: Accepted (vNext contract freeze)
 
-Alignment: Not implemented
+Alignment: Partially aligned
 
 Date: 2026-07-12
 
@@ -61,8 +61,9 @@ vNext replaces these doctrines rather than forwarding them. The goal is one smal
 for ordinary authors, one independently allocated identity primitive, one stateful render path, one
 stateless render path, and one child-conversion contract.
 
-This ADR freezes a target contract. It does not claim that current `fret-ui`, `fret-runtime`, or the
-`fret` facade implements it. Implementation evidence is tracked separately in
+This ADR freezes a target contract. The U3 runtime slice implements its Entity identity and update
+substrate, but current `fret-ui` and the `fret` facade do not yet implement the View, RenderOnce,
+context, or lowering contract. Implementation evidence is tracked separately in
 `IMPLEMENTATION_ALIGNMENT.md`.
 
 ## Decision
@@ -370,11 +371,23 @@ The fixture proves:
 - a multi-root View tuple fails to compile while an explicit keyed Fragment preserves both roots;
 - no derive, host generic, ID, raw context, or user adapter appears at the component call site.
 
-This proof establishes Rust language/coherence feasibility only. Implementation remains `Not
-implemented` until the actual Fret crates provide and exercise:
+This proof establishes Rust language/coherence feasibility only. The contract is now `Partially
+aligned`: U3 implements runtime-scoped generational `EntityId`, typed strong and weak handles,
+deterministic last-strong release, per-Entity revisions and observations, checked reentrant access,
+unwind-safe `read`/`update`, targeted changed-Entity reporting, and a capability-bounded `UpdateCx`.
+Current evidence is:
 
-- Entity strong/weak/release and per-Entity observation tests;
-- View/UpdateCx and nested ComponentCx Resource observation tests;
+- `crates/fret-runtime/src/application.rs` (`Application::new_entity`, owner-bound typed-state
+  registration, and changed-Entity collection);
+- `crates/fret-runtime/src/entity.rs` (`Entity`, `WeakEntity`, `EntityObservation`, `UpdateCx`, and
+  the generational store);
+- `crates/fret-runtime/tests/entity_lifecycle.rs` and
+  `crates/fret-runtime/tests/application_lifecycle.rs` (identity, weak/release, observation,
+  reentry, unwind, teardown, wrong-application, and destructor-panic outcomes).
+
+Full alignment still requires the actual Fret crates to provide and exercise:
+
+- View and nested ComponentCx Resource observation tests after U4 and U8;
 - direct Entity/View and RenderOnce child composition tests;
 - stable keyed Fragment behavior and diagnostics;
 - compile-fail gates for retired public doctrines and forbidden context capabilities;
