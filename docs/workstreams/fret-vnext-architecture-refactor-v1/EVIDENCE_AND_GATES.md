@@ -2,7 +2,7 @@
 
 Status: Active evidence ledger
 
-Last updated: 2026-07-12
+Last updated: 2026-07-13
 
 ## Baseline
 
@@ -71,7 +71,7 @@ The plan's Verification Contract is cumulative. Add each observed command, targe
 result, and evidence anchor here as its owning unit closes. A skipped target or environment gate is
 not a pass and must remain an explicit open item until the plan says it is inapplicable.
 
-## U2 evidence (in progress)
+## U2 evidence (complete 2026-07-13)
 
 ### Static topology, surface, and mechanism gates
 
@@ -90,9 +90,10 @@ Latest static results observed through 2026-07-13 against the active worktree:
 | `python3 tools/check_consumption_profiles.py` | Pass | `tools/check_consumption_profiles.py` |
 | `python3 tools/test_check_surface_policy.py` | Pass: 126 surface-policy tests | `tools/test_check_surface_policy.py` |
 | `python3 tools/test_legacy_surface_policy.py` | Pass: 27 legacy-ledger tests, including explicit atomic bootstrap replacement | `tools/_legacy_surface_policy.py`, `tools/generate_legacy_surface_baseline.py` |
-| `python3 tools/check_surface_policy.py --compare-ref 2d35b5e84ca5b4a000ac45d8379b7f615797f42a` | Expected fail-closed pending foundation binding: the placeholder ledger is still bound to the pre-vNext tree, so U1/U2 edits produce 223 count and 256 callsite-fingerprint mismatches; this is not a pass | `tools/vnext/legacy_surface_allowance.toml` |
+| `python3 tools/check_surface_policy.py --compare-ref 2d35b5e84ca5b4a000ac45d8379b7f615797f42a` | Pass: initial ledger introduction rebuilt and verified the foundation-bound baseline from Git blobs | `tools/vnext/legacy_surface_allowance.toml` |
+| `python3 tools/check_surface_policy.py --compare-ref 357e06e29eed6ad78967e2c0973145e0e807ab7f` | Pass: ordinary monotonic comparison rejects allowance growth or baseline rebinding | `tools/vnext/legacy_surface_allowance.toml` |
 | `python3 tools/test_vnext_ci_wiring.py` | Pass: 15 tests | `.github/workflows/ci.yml`, `.github/workflows/consistency-checks.yml`, `tools/pre_release.py` |
-| `python3 tools/pre_release.py --compare-ref 2d35b5e84ca5b4a000ac45d8379b7f615797f42a --skip-icons` | Pending rerun after both baseline manifests are foundation-bound; pre-release must remain red before then | `tools/pre_release.py` |
+| `python3 tools/pre_release.py --compare-ref 357e06e29e --skip-icons --skip-release-closure` | Pass: all U2-applicable policy gates, fmt, workspace clippy, and 11,636 workspace tests; four tests skipped by their declared nextest policy | `tools/pre_release.py` |
 | `python3 tools/test_vnext_mechanism_manifest_contract.py` | Pass: 5 manifest-contract tests | `tools/vnext_mechanism_baseline/manifest_contract.py` |
 | `python3 tools/test_vnext_mechanism_snapshots.py` | Pass: 4 immutable/working snapshot tests | `tools/vnext_mechanism_baseline/snapshots.py` |
 | `python3 tools/test_vnext_mechanism_rust_tests.py` | Pass: 4 Rust discovery and compiled-inventory tests | `tools/vnext_mechanism_baseline/rust_tests.py` |
@@ -101,6 +102,8 @@ Latest static results observed through 2026-07-13 against the active worktree:
 | `python3 tools/test_generate_vnext_mechanism_oracles.py` | Pass: 9 generator tests; preview and `--write` share one prospective manifest, including immutable SHA binding, path/symlink confinement, TOML validation, and atomic failure preservation | `tools/generate_vnext_mechanism_oracles.py` |
 | `python3 tools/check_vnext_mechanism_baseline.py` | Pass | `tools/vnext/mechanism_baseline.toml` |
 | `python3 tools/check_vnext_mechanism_baseline.py --verify-compiled-inventory` | Pass: declared test inventory compiled through `cargo nextest list --all-features` | `tools/check_vnext_mechanism_baseline.py` |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 2d35b5e84ca5b4a000ac45d8379b7f615797f42a --initial-baseline --verify-compiled-inventory` | Pass: explicit first introduction at the pre-vNext ancestor | `tools/vnext/mechanism_baseline.toml` |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 357e06e29e --verify-compiled-inventory` | Pass: ordinary immutable-baseline comparison | `tools/vnext/mechanism_baseline.toml` |
 | `python3 tools/test_vnext_live_code_protocol.py` | Pass: 10 protocol/statistics tests | `tools/vnext_live_code_latency/protocol.py` |
 | `python3 tools/test_vnext_live_code_artifacts.py` | Pass: 10 artifact/atomic-publication tests | `tools/vnext_live_code_latency/artifacts.py` |
 | `python3 tools/test_vnext_live_code_environment.py` | Pass: 6 environment-qualification tests | `tools/vnext_live_code_latency/environment.py` |
@@ -109,6 +112,7 @@ Latest static results observed through 2026-07-13 against the active worktree:
 | `cargo nextest run -p fretboard --lib` | Pass: 96 tests, including complete probe-tuple, sample-monotonicity, custom-probe-subtree, monotonic-timeout, parent-terminal, and terminal-schema paths | `crates/fretboard/src/dev/live_code_latency.rs`, `crates/fretboard/src/dev/native.rs` |
 | `cargo nextest run -p fret-launch --lib` | Pass: 103 tests | `crates/fret-launch/src/runner/desktop/runner/committed_frame_probe.rs` |
 | `cargo clippy -p fretboard -p fret-launch --all-targets -- -D warnings` | Pass | `crates/fretboard/`, `crates/fret-launch/` |
+| `python3 tools/check_portable_time.py` | Pass after routing live-code and editor timing through `fret_core::time::Instant` in `a4364c4ef4` | `crates/fretboard/src/dev/live_code_latency.rs`, `ecosystem/fret-code-editor/src/editor/` |
 | `cargo fmt --all -- --check` | Pass | Workspace |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass | Workspace |
 | `actionlint .github/workflows/ci.yml .github/workflows/consistency-checks.yml` | Pass | GitHub Actions workflows |
@@ -116,7 +120,7 @@ Latest static results observed through 2026-07-13 against the active worktree:
 
 ### Immutable U2 baseline bootstrap
 
-The first immutable legacy-surface and mechanism baselines need two ordered commits. The U1/U2
+The first immutable legacy-surface and mechanism baselines use two ordered commits. The U1/U2
 foundation commit deliberately excludes both `tools/vnext/legacy_surface_allowance.toml` and
 `tools/vnext/mechanism_baseline.toml`. U1 changed current contract documents before U2, so binding
 the legacy allowance to the pre-vNext ancestor would freeze the wrong callsites; that ancestor is
@@ -134,7 +138,12 @@ tree that immediately precedes runtime mutation. After the foundation SHA exists
 `--replace-existing` is only for replacing the uncommitted bootstrap preview. Once the binding
 commit exists, the compare gate makes any rebind or baseline rewrite fail closed.
 
-### Live-code preflight and smoke
+The completed ordering is foundation `ed8bb2934cd0bc0e621d9e6faadb6f3b630d6b2a`, then dedicated
+binding commit `357e06e29eed6ad78967e2c0973145e0e807ab7f`. Both manifests name the
+foundation SHA. Initial comparisons against `2d35b5e84ca5b4a000ac45d8379b7f615797f42a` and ordinary
+comparisons against the binding commit pass with compiled inventory verification.
+
+### Live-code preflight, smoke, and formal campaign
 
 The U2 harness now measures an atomic application-tip source save through the public supervised
 restart loop to a receipt emitted only after `SurfaceTexture::present()` returns and Fret records
@@ -173,21 +182,42 @@ An intentionally invalid one-sample smoke then exercised the full parent deadlin
 a `harness_timeout` outcome with the parent-issued run ID and emitted no percentile. See
 `docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u2-live-code-parent-deadline-smoke-2026-07-12.json`.
 
-A read-only environment recheck on 2026-07-13 still does not qualify the machine for a formal run:
-`system_profiler SPDisplaysDataType` reported the UGREEN display as `Online: Yes` and
-`Display Asleep: Yes`, while `pmset -g assertions` reported `UserIsActive 0`. The worktree is also
-necessarily dirty before foundation binding. No campaign was started, so this recheck creates no
-latency percentile or formal sample artifact and leaves the existing U2 blocker unchanged.
+The formal campaign ran from clean commit `a4364c4ef437435397fb3be52e4303147404aac6` on AC power,
+with the UGREEN display online and a current `UserIsActive 1` assertion. Preflight reported no
+blockers. The campaign completed all fixed attempts without censorship:
 
-U2 remains open until all of the following are observed:
+| Corpus | Warmups | Valid samples | p50 | p95 | Censored |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `render-once-body-edit` | 3 | 30 | 2266.376 ms | 3075.756 ms | 0 |
+| `view-body-edit` | 3 | 30 | 2313.156 ms | 3685.628 ms | 0 |
+| `handler-body-edit` | 3 | 30 | 2280.701 ms | 3057.851 ms | 0 |
+| `extension-registration-edit` | 3 | 30 | 2268.273 ms | 3049.341 ms | 0 |
 
-1. The U1/U2 foundation has an immutable committed revision, and both baseline manifests are rebuilt
-   and verified from that Git tree with their initial-introduction lineage checks.
-2. A native display is online and awake, with the formal campaign preflight reporting no blockers.
-3. The default four-corpus supervised-restart campaign records three committed warmups and thirty
-   committed samples per corpus with zero censored samples, preserving raw artifacts and hashes.
-4. CI/pre-release is rerun using the committed comparison ref so the first-introduction and later
-   comparison paths are both proven against real Git commits.
+The complete 272-file evidence set is retained as
+`docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u2-live-code-campaign-2026-07-13.tar.gz`.
+The archive has SHA-256
+`d5f29ce55a06eefa89f0cb15ce2f6f30f8d9b4090d78cc25fb6c6d703091d8ca` and contains the fixture,
+preflight, measurement, process logs, 132 accepted save records, and 132 terminal outcome records.
+The archived `measurement.json` has SHA-256
+`05b51a8af9d42e76b3627ed4f587445399533edc0854e4e28bc32bac102072b5`; the relative-path content
+inventory digest for all 272 files is
+`dcab61d109dca57646b6bbe267d379e7da8e2f7343251c5cecb84c4c39577cba`; and the 132-outcome inventory
+digest is `f29617f8cf8f9fe31782789ae4f0bc7a18fd97c1e2c12e03e1faac9119941194`.
+
+### U2 closeout
+
+- Foundation and binding commits are immutable and both initial-introduction and ordinary
+  comparison paths pass.
+- Package disposition, topology, layering, consumption profiles, surface policy, mechanism
+  oracles, live-code harness tests, CI wiring, fmt, workspace clippy, and workspace nextest pass.
+- The formal four-corpus campaign is valid: 132/132 committed attempts, 120 measured samples, and
+  zero censored outcomes.
+- The unskipped release-closure step still reports seven old dependency edges: five optional old
+  ecosystem dependencies from `fret` and two `fret-mechanism-harness` dev-dependency edges. The
+  Verification Contract assigns their migration/deletion and coherent release-wave closure to
+  U15/U21/U23/U17, so U2 records the red result and does not widen the old 0.1 publication set.
+- U2 is complete. U3 may begin from the frozen foundation, monotonic migration ledgers, and formal
+  supervised-restart baseline.
 
 ## Review tail
 

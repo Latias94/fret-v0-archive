@@ -18,10 +18,10 @@ Units: U2-U6.
 Exit when mechanism baselines are frozen and the runtime owns Entity identity, scoped Resources,
 transactional Extensions, owner/epoch classification, and quiescent Task/Subscription lifecycles.
 
-Current evidence: U2's role, topology, surface, mechanism, and live-code test suites pass after
-their deep-module split. The immutable legacy-surface and mechanism manifests still require the
-foundation SHA, and the formal native campaign still requires a clean committed tree and awake
-display before U3 can begin.
+Current evidence: U2 is complete. The immutable manifests bind to foundation commit `ed8bb2934c`,
+their dedicated binding commit is `357e06e29e`, and both first-introduction and ordinary comparison
+paths pass. The formal native campaign from clean commit `a4364c4ef4` recorded all 132 attempts as
+committed with zero censorship. U3 is the current slice.
 
 ## M2 - Authoring and retained execution
 
