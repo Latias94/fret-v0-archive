@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 #[cfg(feature = "syntax")]
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use fret_code_editor_buffer::{
     DocId, Edit, Selection, TextBuffer, TextBufferTransaction, TextBufferTx,
@@ -21,6 +21,7 @@ use fret_code_editor_view::{
     normalized_gutter_markers, normalized_range_decorations, normalized_semantic_tokens,
     select_word_range_in_buffer, validate_gutter_markers,
 };
+use fret_core::time::Instant;
 use fret_core::{
     AttributedText, CaretAffinity, Color, Corners, CursorIcon, DecorationLineStyle, DrawOrder,
     Edges, FontId, KeyCode, Modifiers, MouseButton, Point, PointerType, Px, Rect, SceneOp, Size,

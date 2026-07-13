@@ -2,9 +2,8 @@ use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Instant;
 
-use fret_core::time::{Duration, SystemTime};
+use fret_core::time::{Duration, Instant, SystemTime};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
@@ -381,7 +380,7 @@ impl WatchProbeCoordinator {
 }
 
 fn read_save_marker_when_ready(path: &Path, timeout: Duration) -> Result<SaveMarkerV1, String> {
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     loop {
         match std::fs::read(path) {
             Ok(bytes) => match serde_json::from_slice::<SaveMarkerV1>(&bytes) {
@@ -927,7 +926,7 @@ mod tests {
             WatchProbeCoordinator::new(&root, &artifacts, Duration::from_millis(1))
                 .expect("coordinator");
         let mut probe = coordinator.accept_next_save().expect("accept marker");
-        probe.accepted_at = std::time::Instant::now() - Duration::from_secs(1);
+        probe.accepted_at = Instant::now() - Duration::from_secs(1);
 
         assert_eq!(
             coordinator.poll_completed(&probe).expect("poll probe"),

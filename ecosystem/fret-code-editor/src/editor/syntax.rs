@@ -1,6 +1,8 @@
 #[cfg(feature = "syntax")]
 use super::*;
 #[cfg(feature = "syntax")]
+use fret_core::time::Instant;
+#[cfg(feature = "syntax")]
 use std::collections::HashMap;
 #[cfg(feature = "syntax")]
 use std::collections::{HashSet, VecDeque};
@@ -8,8 +10,6 @@ use std::collections::{HashSet, VecDeque};
 use std::ops::Range;
 #[cfg(feature = "syntax")]
 use std::sync::{Arc, Mutex};
-#[cfg(feature = "syntax")]
-use std::time::Instant;
 
 #[cfg(feature = "syntax")]
 use super::paint::{
