@@ -1,14 +1,16 @@
 use std::any::Any;
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::rc::{Rc, Weak};
 
 use fret_core::AppWindowId;
 
 use crate::CommandId;
-use crate::census::{CarrierLedger, Census, CodeCarrierKind, CodeLease, EpochCensusError};
-use crate::code_epoch::CodeEpoch;
+use crate::census::{
+    CarrierId, CarrierLedger, Census, CodeCarrierKind, CodeLease, EpochCensusError,
+};
+use crate::code_epoch::{CodeEpoch, CodeEpochError};
 use crate::code_registry::{CodeEntry, TakeCodeError};
 use crate::commands::OriginatedCommand;
 use crate::effect::{Effect, OriginatedEffect};
@@ -18,11 +20,21 @@ use crate::handler::{
 };
 use crate::origin_queue::{OriginDrain, RejectedOrigin};
 use crate::owner::{CodeOrigin, OwnerArena, OwnerError, OwnerId, OwnerKind, OwnerState, RuntimeId};
+use crate::resource::{
+    RemovedResource, ResourceDependency, ResourceDependencyGraph, ResourceError,
+    ResourceObservationState, ResourceStore, ScopeArena, ScopeId,
+};
 
 #[derive(Default)]
 struct ChangedEntities {
     ordered: Vec<EntityId>,
     present: HashSet<EntityId>,
+}
+
+#[derive(Default)]
+struct RemovedOwnerEntries {
+    handlers: Vec<CodeEntry<HandlerFn, HandlerRoute>>,
+    resources: Vec<RemovedResource>,
 }
 
 impl ChangedEntities {
@@ -52,6 +64,9 @@ pub(crate) struct RuntimeInner {
     root_owner: OwnerId,
     owners: RefCell<OwnerArena>,
     census: Rc<RefCell<CarrierLedger>>,
+    pub(crate) resource_scopes: RefCell<ScopeArena>,
+    pub(crate) resources: RefCell<ResourceStore>,
+    pub(crate) resource_dependencies: RefCell<ResourceDependencyGraph>,
     handlers: RefCell<HandlerRegistry>,
     entities: RefCell<EntityStore>,
     changed_entities: RefCell<ChangedEntities>,
@@ -79,6 +94,9 @@ impl Application {
                 root_owner,
                 owners: RefCell::new(owners),
                 census: Rc::new(RefCell::new(CarrierLedger::default())),
+                resource_scopes: RefCell::new(ScopeArena::new(runtime, root_owner)),
+                resources: RefCell::new(ResourceStore::new(runtime, epoch)),
+                resource_dependencies: RefCell::new(ResourceDependencyGraph::default()),
                 handlers: RefCell::new(HandlerRegistry::default()),
                 entities: RefCell::new(EntityStore::new(runtime)),
                 changed_entities: RefCell::new(ChangedEntities::default()),
@@ -132,15 +150,68 @@ impl Application {
     }
 
     pub fn begin_owner_close(&mut self, owner: OwnerId) -> Result<(), OwnerError> {
-        let owners = self.inner.owners.borrow_mut().begin_close_subtree(owner)?;
-        let entries = match self.inner.handlers.borrow_mut().remove_owners(&owners) {
-            Ok(entries) => entries,
-            Err(_) => {
-                self.inner.owners.borrow_mut().poison(owner);
-                return Err(OwnerError::BusyCode { owner });
-            }
-        };
-        self.inner.drop_handler_entries(entries);
+        self.inner.owners.borrow_mut().begin_close_subtree(owner)?;
+        Ok(())
+    }
+
+    fn preflight_owner_teardown(
+        &self,
+        owner: OwnerId,
+        owners: &[OwnerId],
+    ) -> Result<(), OwnerError> {
+        let handler_carriers = self
+            .inner
+            .handlers
+            .borrow()
+            .carrier_ids_for_owners(owners)
+            .map_err(|_| OwnerError::BusyCode { owner })?;
+        let resource_carriers = self
+            .inner
+            .resources
+            .borrow()
+            .carrier_ids_for_owners(owners)
+            .map_err(|_| OwnerError::BusyCode { owner })?;
+        let removable: HashSet<_> = handler_carriers
+            .into_iter()
+            .chain(resource_carriers)
+            .collect();
+        if let Some(owner) = self
+            .inner
+            .census
+            .borrow()
+            .first_unlisted_owner_carrier(owners, &removable)
+        {
+            return Err(OwnerError::ActiveCarriers { owner });
+        }
+        Ok(())
+    }
+
+    pub(crate) fn preflight_owner_close(&self, owner: OwnerId) -> Result<(), OwnerError> {
+        let owners = self
+            .inner
+            .owners
+            .borrow()
+            .closing_subtree_postorder(owner)?;
+        self.preflight_owner_teardown(owner, &owners)
+    }
+
+    fn teardown_owner_entries(&self, owner: OwnerId, owners: &[OwnerId]) -> Result<(), OwnerError> {
+        let handlers = self
+            .inner
+            .handlers
+            .borrow_mut()
+            .remove_owners(owners)
+            .map_err(|_| OwnerError::BusyCode { owner })?;
+        let resources = self
+            .inner
+            .resources
+            .borrow_mut()
+            .remove_owners(owners)
+            .map_err(|_| OwnerError::BusyCode { owner })?;
+        self.inner
+            .invalidate_resource_dependencies_for_slots(resources.iter().map(|entry| entry.slot));
+        self.inner
+            .drop_owner_entries_in_order(owners, handlers, resources);
         Ok(())
     }
 
@@ -150,6 +221,8 @@ impl Application {
             .owners
             .borrow()
             .closing_subtree_postorder(owner)?;
+        self.preflight_owner_teardown(owner, &owners)?;
+        self.teardown_owner_entries(owner, &owners)?;
         {
             let census = self.inner.census.borrow();
             for candidate in &owners {
@@ -179,16 +252,7 @@ impl Application {
             .owners
             .borrow()
             .validate_user_origin(origin, self.code_epoch())?;
-        let carrier = self
-            .inner
-            .census
-            .borrow_mut()
-            .register_static(origin, kind, label);
-        Ok(CodeLease::new(
-            &self.inner.census,
-            carrier,
-            self.inner.self_weak.clone(),
-        ))
+        Ok(self.inner.register_static_code(origin, kind, label))
     }
 
     pub fn census(&self) -> Census<'_> {
@@ -199,6 +263,35 @@ impl Application {
         EpochCensusError::from_ledger(epoch, &self.inner.census.borrow()).map_or(Ok(()), Err)
     }
 
+    // U10 will replace this proof seam with a single-use patch transaction capability.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn advance_code_epoch_after_zero(&mut self) -> Result<CodeEpoch, EpochAdvanceError> {
+        let current = self.code_epoch();
+        self.check_epoch_empty(current)?;
+        if !self.inner.resources.borrow().can_advance_epoch(current) {
+            return Err(EpochAdvanceError::TypedResourcesLive { epoch: current });
+        }
+        if !self.inner.resource_dependencies.borrow().is_empty() {
+            return Err(EpochAdvanceError::ResourceDependenciesLive { epoch: current });
+        }
+        self.inner
+            .owners
+            .borrow()
+            .validate_kernel_epoch_rebase(current)?;
+        let next = current.checked_next()?;
+
+        self.inner
+            .resources
+            .borrow_mut()
+            .advance_epoch(current, next);
+        self.inner
+            .owners
+            .borrow_mut()
+            .rebase_kernel_epoch(current, next);
+        self.inner.epoch.set(next);
+        Ok(next)
+    }
+
     pub fn new_entity<T: 'static>(&mut self, value: T) -> Entity<T> {
         let owner = self
             .inner
@@ -207,7 +300,7 @@ impl Application {
             .create(OwnerKind::Entity, Some(self.owner()), self.code_epoch())
             .expect("the application root owner must be open while creating an Entity");
         let origin = CodeOrigin::new(owner, self.code_epoch());
-        let carrier = self.inner.census.borrow_mut().register_static(
+        let carrier = self.inner.register_static_carrier(
             origin,
             CodeCarrierKind::TypedState,
             std::any::type_name::<T>(),
@@ -243,11 +336,9 @@ impl Application {
             .validate_user_origin(origin, self.code_epoch())?;
         self.inner.validate_handler_target(route.target())?;
 
-        let carrier = self.inner.census.borrow_mut().register_static(
-            origin,
-            CodeCarrierKind::CodeRegistry,
-            "handler",
-        );
+        let carrier =
+            self.inner
+                .register_static_carrier(origin, CodeCarrierKind::CodeRegistry, "handler");
         let slot =
             self.inner
                 .handlers
@@ -382,18 +473,60 @@ impl Application {
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum EpochAdvanceError {
+    #[error(transparent)]
+    Census(#[from] EpochCensusError),
+    #[error(transparent)]
+    Epoch(#[from] CodeEpochError),
+    #[error(transparent)]
+    Owner(#[from] OwnerError),
+    #[error("code epoch {epoch:?} still has typed Resource slots")]
+    TypedResourcesLive { epoch: CodeEpoch },
+    #[error("code epoch {epoch:?} still has committed Resource dependencies")]
+    ResourceDependenciesLive { epoch: CodeEpoch },
+}
+
 impl RuntimeInner {
-    fn register_static_code(
+    pub(crate) fn register_static_carrier(
+        &self,
+        origin: CodeOrigin,
+        kind: CodeCarrierKind,
+        label: &'static str,
+    ) -> CarrierId {
+        self.census
+            .borrow_mut()
+            .register_static(origin, kind, label)
+    }
+
+    pub(crate) fn register_static_code(
         &self,
         origin: CodeOrigin,
         kind: CodeCarrierKind,
         label: &'static str,
     ) -> CodeLease {
-        let carrier = self
-            .census
-            .borrow_mut()
-            .register_static(origin, kind, label);
+        let carrier = self.register_static_carrier(origin, kind, label);
         CodeLease::new(&self.census, carrier, self.self_weak.clone())
+    }
+
+    pub(crate) fn poison_owner(&self, owner: OwnerId) {
+        self.owners.borrow_mut().poison(owner);
+    }
+
+    pub(crate) fn first_executing_owner(&self, owners: &[OwnerId]) -> Option<OwnerId> {
+        self.census.borrow().first_executing_owner(owners)
+    }
+
+    pub(crate) fn closing_owner_subtrees_postorder(
+        &self,
+        roots: &[OwnerId],
+    ) -> Result<Vec<OwnerId>, OwnerError> {
+        self.owners.borrow().closing_subtrees_postorder(roots)
+    }
+
+    pub(crate) fn mark_entity_changed(&self, entity: EntityId) {
+        self.changed_entities.borrow_mut().mark(entity);
     }
 
     pub(crate) fn retain_entity(&self, entity: EntityId) -> Result<(), EntityError> {
@@ -472,6 +605,7 @@ impl RuntimeInner {
     }
 
     fn drop_entity_value(&self, removed: RemovedEntity) {
+        self.resource_dependencies.borrow_mut().remove(removed.id);
         let owner = removed.origin.owner();
         let owners = {
             let mut arena = self.owners.borrow_mut();
@@ -509,7 +643,8 @@ impl RuntimeInner {
         let pending = self.pending_owner_reaps.take();
         let mut blocked = Vec::new();
         for owner in pending {
-            let order = match self.owners.borrow().closing_subtree_postorder(owner) {
+            let closing_order = { self.owners.borrow().closing_subtree_postorder(owner) };
+            let order = match closing_order {
                 Ok(order) => order,
                 Err(OwnerError::Stale { .. } | OwnerError::Poisoned { .. }) => continue,
                 Err(_) => {
@@ -597,6 +732,135 @@ impl RuntimeInner {
         resume_first_panic(first_panic);
     }
 
+    pub(crate) fn teardown_resource_scopes(
+        &self,
+        failure_owner: OwnerId,
+        owners: &[OwnerId],
+        scopes: &[ScopeId],
+    ) -> Result<(), ResourceError> {
+        self.resources
+            .borrow()
+            .validate_remove_scopes_and_owners(scopes, owners)?;
+        let scope_owners = {
+            let arena = self.resource_scopes.borrow();
+            scopes
+                .iter()
+                .map(|scope| arena.owner(*scope).map(|owner| (*scope, owner)))
+                .collect::<Result<HashMap<_, _>, _>>()?
+        };
+        let handlers = self
+            .handlers
+            .borrow_mut()
+            .remove_owners(owners)
+            .map_err(|_| OwnerError::BusyCode {
+                owner: failure_owner,
+            })?;
+        let resources = {
+            let mut store = self.resources.borrow_mut();
+            let mut resources = match store.remove_scopes(scopes) {
+                Ok(resources) => resources,
+                Err(error) => {
+                    drop(store);
+                    self.drop_scope_entries_in_order(owners, &scope_owners, handlers, Vec::new());
+                    return Err(error);
+                }
+            };
+            match store.remove_owners(owners) {
+                Ok(owned) => resources.extend(owned),
+                Err(error) => {
+                    drop(store);
+                    self.drop_scope_entries_in_order(owners, &scope_owners, handlers, resources);
+                    return Err(error);
+                }
+            }
+            resources
+        };
+        self.invalidate_resource_dependencies_for_slots(resources.iter().map(|entry| entry.slot));
+        self.drop_scope_entries_in_order(owners, &scope_owners, handlers, resources);
+        Ok(())
+    }
+
+    fn drop_owner_entries_in_order(
+        &self,
+        owners: &[OwnerId],
+        handlers: Vec<CodeEntry<HandlerFn, HandlerRoute>>,
+        resources: Vec<RemovedResource>,
+    ) {
+        let mut first_panic = None;
+        self.collect_owner_entry_panics(owners, None, handlers, resources, &mut first_panic);
+        resume_first_panic(first_panic);
+    }
+
+    fn drop_scope_entries_in_order(
+        &self,
+        owners: &[OwnerId],
+        scope_owners: &HashMap<ScopeId, OwnerId>,
+        handlers: Vec<CodeEntry<HandlerFn, HandlerRoute>>,
+        resources: Vec<RemovedResource>,
+    ) {
+        let mut first_panic = None;
+        self.collect_owner_entry_panics(
+            owners,
+            Some(scope_owners),
+            handlers,
+            resources,
+            &mut first_panic,
+        );
+        resume_first_panic(first_panic);
+    }
+
+    fn collect_owner_entry_panics(
+        &self,
+        owners: &[OwnerId],
+        scope_owners: Option<&HashMap<ScopeId, OwnerId>>,
+        handlers: Vec<CodeEntry<HandlerFn, HandlerRoute>>,
+        resources: Vec<RemovedResource>,
+        first_panic: &mut Option<PanicPayload>,
+    ) {
+        let positions: HashMap<_, _> = owners
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(position, owner)| (owner, position))
+            .collect();
+        let mut entries: Vec<RemovedOwnerEntries> = (0..owners.len())
+            .map(|_| RemovedOwnerEntries::default())
+            .collect();
+        let mut residual_handlers = Vec::new();
+        let mut residual_resources = Vec::new();
+
+        for handler in handlers {
+            if let Some(position) = positions.get(&handler.origin.owner()).copied() {
+                entries[position].handlers.push(handler);
+            } else {
+                residual_handlers.push(handler);
+            }
+        }
+        for resource in resources {
+            let origin_position = positions.get(&resource.origin.owner()).copied();
+            let scope_position = scope_owners
+                .and_then(|scope_owners| scope_owners.get(&resource.scope))
+                .and_then(|owner| positions.get(owner))
+                .copied();
+            let position = match (origin_position, scope_position) {
+                (Some(origin), Some(scope)) => Some(origin.min(scope)),
+                (origin, scope) => origin.or(scope),
+            };
+            if let Some(position) = position {
+                entries[position].resources.push(resource);
+            } else {
+                residual_resources.push(resource);
+            }
+        }
+
+        for entry in entries {
+            self.collect_handler_panics(entry.handlers, first_panic);
+            self.collect_resource_panics(entry.resources, first_panic);
+        }
+        self.collect_handler_panics(residual_handlers, first_panic);
+        self.collect_resource_panics(residual_resources, first_panic);
+    }
+
     fn collect_handler_panics(
         &self,
         entries: impl IntoIterator<Item = CodeEntry<HandlerFn, HandlerRoute>>,
@@ -608,6 +872,37 @@ impl RuntimeInner {
                 self.drop_carrier_value(entry.origin, entry.carrier, entry.value),
             );
         }
+    }
+
+    fn collect_resource_panics(
+        &self,
+        resources: impl IntoIterator<Item = RemovedResource>,
+        first_panic: &mut Option<PanicPayload>,
+    ) {
+        for resource in resources {
+            remember_first_panic(
+                first_panic,
+                self.drop_carrier_value(resource.origin, resource.carrier, resource.value),
+            );
+        }
+    }
+
+    pub(crate) fn drop_resource_entries(
+        &self,
+        resources: impl IntoIterator<Item = RemovedResource>,
+    ) {
+        let mut first_panic = None;
+        self.collect_resource_panics(resources, &mut first_panic);
+        resume_first_panic(first_panic);
+    }
+
+    pub(crate) fn drop_resource_value<T>(
+        &self,
+        origin: CodeOrigin,
+        carrier: crate::census::CarrierId,
+        value: T,
+    ) {
+        resume_first_panic(self.drop_carrier_value(origin, carrier, value));
     }
 
     fn drop_carrier_value<T>(
@@ -656,20 +951,163 @@ impl RuntimeInner {
         OriginDrain::new(items, rejected)
     }
 
+    pub(crate) fn resource_dependency_state(
+        &self,
+        dependency: ResourceDependency,
+    ) -> Result<ResourceObservationState, ResourceError> {
+        let chain = self
+            .resource_scopes
+            .borrow()
+            .resolution_chain(dependency.request_scope())?;
+        let resources = self.resources.borrow();
+        let Some(slot) = resources.resolve_untyped(chain.as_slice(), dependency.resource_id())
+        else {
+            return Ok(ResourceObservationState::Missing);
+        };
+        let origin = resources.origin(slot)?;
+        self.owners
+            .borrow()
+            .validate_user_origin(origin, self.epoch.get())?;
+        Ok(ResourceObservationState::resolved(
+            slot,
+            resources.revision(slot)?,
+        ))
+    }
+
+    pub(crate) fn invalidate_resource_dependencies_for_resources(
+        &self,
+        resources: impl IntoIterator<Item = crate::resource::ResourceId>,
+    ) {
+        let resources: HashSet<_> = resources.into_iter().collect();
+        if resources.is_empty() {
+            return;
+        }
+        let candidates = self
+            .resource_dependencies
+            .borrow()
+            .candidates_for_resources(&resources);
+        self.invalidate_resource_dependency_candidates(candidates);
+    }
+
+    pub(crate) fn invalidate_resource_dependencies_for_slots(
+        &self,
+        slots: impl IntoIterator<Item = crate::resource::ResourceSlotId>,
+    ) {
+        let slots: HashSet<_> = slots.into_iter().collect();
+        if slots.is_empty() {
+            return;
+        }
+        let candidates = self
+            .resource_dependencies
+            .borrow()
+            .candidates_for_slots(&slots);
+        self.invalidate_resource_dependency_candidates(candidates);
+    }
+
+    pub(crate) fn invalidate_resource_dependencies_for_scopes(
+        &self,
+        scopes: impl IntoIterator<Item = crate::resource::ScopeId>,
+    ) {
+        let scopes: HashSet<_> = scopes.into_iter().collect();
+        if scopes.is_empty() {
+            return;
+        }
+        let candidates = self
+            .resource_dependencies
+            .borrow()
+            .candidates_for_scopes(&scopes);
+        self.invalidate_resource_dependency_candidates(candidates);
+    }
+
+    fn invalidate_resource_dependency_candidates(
+        &self,
+        candidates: Vec<(EntityId, Vec<ResourceDependency>)>,
+    ) {
+        for (entity, dependencies) in candidates {
+            if !self.entities.borrow().is_live(entity) {
+                self.resource_dependencies.borrow_mut().remove(entity);
+                continue;
+            }
+            if dependencies.iter().copied().any(|dependency| {
+                self.resource_dependency_state(dependency)
+                    .map_or(true, |state| state != dependency.state())
+            }) {
+                self.changed_entities.borrow_mut().mark(entity);
+            }
+        }
+    }
+
     fn shutdown(&mut self) -> Option<PanicPayload> {
-        let owner_order = self.owners.get_mut().begin_shutdown();
+        let fallback_owner_order = self.owners.get_mut().begin_shutdown();
         let mut first_panic = None;
 
-        match self.handlers.get_mut().remove_owners(&owner_order) {
-            Ok(entries) => self.collect_handler_panics(entries, &mut first_panic),
-            Err(_) => self.owners.get_mut().poison(self.root_owner),
-        }
-        if let Ok(entries) = self.handlers.get_mut().remove_all() {
-            self.collect_handler_panics(entries, &mut first_panic);
+        let (scope_order, scope_owner_pairs) = {
+            let arena = self.resource_scopes.get_mut();
+            let scope_order = arena.shutdown_order();
+            let scope_owner_pairs: Vec<(ScopeId, OwnerId)> = scope_order
+                .iter()
+                .map(|scope| {
+                    (
+                        *scope,
+                        arena
+                            .owner(*scope)
+                            .expect("shutdown scopes must retain their owners"),
+                    )
+                })
+                .collect();
+            (scope_order, scope_owner_pairs)
+        };
+        // Scope topology is independent of owner sibling insertion order. Visit each scope owner
+        // subtree first, then use the runtime root to append every remaining owner exactly once.
+        let mut owner_roots: Vec<_> = scope_owner_pairs
+            .iter()
+            .map(|(_, owner)| *owner)
+            .filter(|owner| *owner != self.root_owner)
+            .collect();
+        owner_roots.push(self.root_owner);
+        let owner_order = match self.owners.get_mut().subtrees_postorder(&owner_roots) {
+            Ok(order) => order,
+            Err(_) => {
+                self.owners.get_mut().poison(self.root_owner);
+                fallback_owner_order
+            }
+        };
+        let scope_owners: HashMap<_, _> = scope_owner_pairs.into_iter().collect();
+
+        let mut handlers = match self.handlers.get_mut().remove_owners(&owner_order) {
+            Ok(entries) => entries,
+            Err(_) => {
+                self.owners.get_mut().poison(self.root_owner);
+                Vec::new()
+            }
+        };
+        if let Ok(mut entries) = self.handlers.get_mut().remove_all() {
+            handlers.append(&mut entries);
         }
 
         self.commands.get_mut().clear();
         self.effects.get_mut().clear();
+
+        let mut resources = match self.resources.get_mut().remove_scopes(&scope_order) {
+            Ok(resources) => resources,
+            Err(_) => {
+                self.owners.get_mut().poison(self.root_owner);
+                Vec::new()
+            }
+        };
+        let mut residual_resources = self.resources.get_mut().remove_all();
+        if !residual_resources.is_empty() {
+            self.owners.get_mut().poison(self.root_owner);
+            resources.append(&mut residual_resources);
+        }
+
+        self.collect_owner_entry_panics(
+            &owner_order,
+            Some(&scope_owners),
+            handlers,
+            resources,
+            &mut first_panic,
+        );
 
         let entities = self.entities.get_mut().remove_all();
         for entity in entities {
@@ -692,8 +1130,16 @@ impl Drop for RuntimeInner {
 type PanicPayload = Box<dyn Any + Send + 'static>;
 
 fn remember_first_panic(first: &mut Option<PanicPayload>, candidate: Option<PanicPayload>) {
+    let Some(candidate) = candidate else {
+        return;
+    };
     if first.is_none() {
-        *first = candidate;
+        *first = Some(candidate);
+    } else {
+        // Dropping a user-defined panic payload may itself panic. Its originating carrier remains
+        // in the poisoned census, so retaining the payload until restart lets sibling teardown
+        // finish without ever authenticating old-epoch zero.
+        std::mem::forget(candidate);
     }
 }
 

@@ -1,0 +1,1367 @@
+use std::collections::HashSet;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::rc::Rc;
+
+use crate::application::{Application, RuntimeInner};
+use crate::census::{CodeCarrierKind, CodeLease};
+use crate::entity::EntityId;
+use crate::owner::{CodeOrigin, OwnerError, OwnerId, OwnerKind, OwnerState};
+
+use super::{
+    RejectedResource, Resource, ResourceChange, ResourceCodecError, ResourceDependency,
+    ResourceDependencyError, ResourceError, ResourceMigrationRegistry, ResourceObservation,
+    ResourceObservationState, ResourceRestoreDisposition, ResourceRestoreError, ResourceRetention,
+    ResourceSchemaSnapshot, ResourceSlot, ResourceSlotId, ResourceSnapshot, ResourceSnapshotError,
+    RestoreResourceError, ScopeClosePlan, ScopeError, ScopeId, ScopeKey, ScopeKind, TakenResource,
+    WorkspaceClosePolicy,
+};
+
+impl Application {
+    pub fn app_scope(&self) -> ScopeId {
+        self.runtime().resource_scopes.borrow().app_scope()
+    }
+
+    pub fn create_workspace_scope(
+        &mut self,
+        key: ScopeKey,
+        name: impl AsRef<str>,
+    ) -> Result<ScopeId, ScopeError> {
+        let owner = self.create_resource_scope_owner()?;
+        let result = self
+            .runtime()
+            .resource_scopes
+            .borrow_mut()
+            .create_workspace(key, name, owner);
+        if result.is_err() {
+            self.discard_resource_scope_owner(owner);
+        }
+        result
+    }
+
+    pub fn create_window_scope(
+        &mut self,
+        key: ScopeKey,
+        name: impl AsRef<str>,
+        workspace: Option<ScopeId>,
+    ) -> Result<ScopeId, ScopeError> {
+        let owner = self.create_resource_scope_owner()?;
+        let result = self
+            .runtime()
+            .resource_scopes
+            .borrow_mut()
+            .create_window(key, name, owner, workspace);
+        if result.is_err() {
+            self.discard_resource_scope_owner(owner);
+        }
+        result
+    }
+
+    pub fn scope_kind(&self, scope: ScopeId) -> Result<ScopeKind, ScopeError> {
+        self.runtime().resource_scopes.borrow().kind(scope)
+    }
+
+    pub fn scope_key(&self, scope: ScopeId) -> Result<ScopeKey, ScopeError> {
+        self.runtime().resource_scopes.borrow().key(scope)
+    }
+
+    pub fn scope_name(&self, scope: ScopeId) -> Result<String, ScopeError> {
+        self.runtime()
+            .resource_scopes
+            .borrow()
+            .name(scope)
+            .map(str::to_owned)
+    }
+
+    pub fn window_workspace(&self, window: ScopeId) -> Result<Option<ScopeId>, ScopeError> {
+        self.runtime()
+            .resource_scopes
+            .borrow()
+            .window_workspace(window)
+    }
+
+    pub fn attached_windows(&self, workspace: ScopeId) -> Result<Vec<ScopeId>, ScopeError> {
+        self.runtime()
+            .resource_scopes
+            .borrow()
+            .attached_windows(workspace)
+    }
+
+    pub fn reattach_window_scope(
+        &mut self,
+        window: ScopeId,
+        workspace: Option<ScopeId>,
+    ) -> Result<(), ScopeError> {
+        let changed = self
+            .runtime()
+            .resource_scopes
+            .borrow_mut()
+            .reattach_window(window, workspace)?;
+        if changed {
+            self.runtime()
+                .invalidate_resource_dependencies_for_scopes([window]);
+        }
+        Ok(())
+    }
+
+    pub fn close_window_scope(&mut self, window: ScopeId) -> Result<(), ResourceError> {
+        let plan = self
+            .runtime()
+            .resource_scopes
+            .borrow_mut()
+            .begin_close_window(window)?;
+        self.runtime()
+            .invalidate_resource_dependencies_for_scopes(plan.resolution_changed().iter().copied());
+        self.finish_resource_scope_close(plan)
+    }
+
+    pub fn close_workspace_scope(
+        &mut self,
+        workspace: ScopeId,
+        policy: WorkspaceClosePolicy,
+    ) -> Result<(), ResourceError> {
+        let plan = self
+            .runtime()
+            .resource_scopes
+            .borrow_mut()
+            .begin_close_workspace(workspace, policy)?;
+        self.runtime()
+            .invalidate_resource_dependencies_for_scopes(plan.resolution_changed().iter().copied());
+        self.finish_resource_scope_close(plan)
+    }
+
+    pub fn provide_resource<T: 'static>(
+        &mut self,
+        scope: ScopeId,
+        resource: Resource<T>,
+        value: T,
+    ) -> Result<ResourceSlot<T>, Box<RejectedResource<T>>> {
+        self.provide_resource_from(self.origin(), scope, resource, value)
+    }
+
+    pub fn provide_resource_from<T: 'static>(
+        &mut self,
+        origin: CodeOrigin,
+        scope: ScopeId,
+        resource: Resource<T>,
+        value: T,
+    ) -> Result<ResourceSlot<T>, Box<RejectedResource<T>>> {
+        if let Err(reason) = self.validate_resource_provider_origin(origin) {
+            return Err(Box::new(RejectedResource::new(
+                origin,
+                scope,
+                resource.id(),
+                reason,
+                value,
+            )));
+        }
+        if let Err(reason) = self.validate_resource_insertion(scope, resource) {
+            return Err(Box::new(RejectedResource::new(
+                origin,
+                scope,
+                resource.id(),
+                reason,
+                value,
+            )));
+        }
+        Ok(self.install_validated_resource(origin, scope, resource, value))
+    }
+
+    fn install_validated_resource<T: 'static>(
+        &mut self,
+        origin: CodeOrigin,
+        scope: ScopeId,
+        resource: Resource<T>,
+        value: T,
+    ) -> ResourceSlot<T> {
+        let carrier = self.runtime().register_static_carrier(
+            origin,
+            CodeCarrierKind::TypedState,
+            resource.diagnostic_name(),
+        );
+        let slot = self
+            .runtime()
+            .resources
+            .borrow_mut()
+            .insert(scope, resource, origin, value, carrier);
+        self.runtime()
+            .invalidate_resource_dependencies_for_resources([resource.id()]);
+        ResourceSlot::new(Rc::downgrade(self.runtime()), slot, scope, resource)
+    }
+
+    pub fn remove_resource<T: 'static>(
+        &mut self,
+        scope: ScopeId,
+        resource: Resource<T>,
+    ) -> Result<(), ResourceError> {
+        self.runtime()
+            .resource_scopes
+            .borrow()
+            .resolution_chain(scope)?;
+        let slot = self
+            .runtime()
+            .resources
+            .borrow()
+            .exact_slot(scope, resource)?;
+        self.validate_resource_slot_origin(slot)?;
+        let removed = self
+            .runtime()
+            .resources
+            .borrow_mut()
+            .remove_slot(slot, resource)?;
+        self.runtime()
+            .invalidate_resource_dependencies_for_slots([removed.slot]);
+        self.runtime()
+            .drop_resource_entries(std::iter::once(removed));
+        Ok(())
+    }
+
+    pub fn read_resource<T: 'static, R>(
+        &self,
+        scope: ScopeId,
+        resource: Resource<T>,
+        read: impl FnOnce(&T) -> R,
+    ) -> Result<R, ResourceError> {
+        let slot = self
+            .resolve_resource_slot(scope, resource)?
+            .ok_or(ResourceError::Missing {
+                resource: resource.id(),
+                scope,
+            })?;
+        self.read_resource_slot(slot, resource, read)
+    }
+
+    pub fn read_optional_resource<T: 'static, R>(
+        &self,
+        scope: ScopeId,
+        resource: Resource<T>,
+        read: impl FnOnce(&T) -> R,
+    ) -> Result<Option<R>, ResourceError> {
+        let Some(slot) = self.resolve_resource_slot(scope, resource)? else {
+            return Ok(None);
+        };
+        self.read_resource_slot(slot, resource, read).map(Some)
+    }
+
+    pub fn update_resource<T: 'static, R>(
+        &mut self,
+        scope: ScopeId,
+        resource: Resource<T>,
+        update: impl FnOnce(&mut T, &mut crate::resource::ResourceUpdateCx<'_>) -> R,
+    ) -> Result<R, ResourceError> {
+        let slot = self
+            .resolve_resource_slot(scope, resource)?
+            .ok_or(ResourceError::Missing {
+                resource: resource.id(),
+                scope,
+            })?;
+        let (mut taken, active) =
+            self.take_resource_for_access(slot, resource, "Resource update")?;
+        let origin = taken.origin;
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            let mut cx = crate::resource::ResourceUpdateCx::new(self);
+            update(taken.value.as_mut(), &mut cx)
+        }));
+        match result {
+            Ok(value) => {
+                let origin_status = self.validate_origin(origin).map_err(ResourceError::from);
+                let disposition = if origin_status.is_ok() {
+                    ResourceRestoreDisposition::Changed
+                } else {
+                    ResourceRestoreDisposition::Poisoned
+                };
+                let restored = self.runtime().restore_taken_resource(taken, disposition);
+                drop(active);
+                restored?;
+                origin_status?;
+                self.runtime()
+                    .invalidate_resource_dependencies_for_slots([slot]);
+                Ok(value)
+            }
+            Err(panic) => {
+                let _ = self
+                    .runtime()
+                    .restore_taken_resource(taken, ResourceRestoreDisposition::Poisoned);
+                self.runtime().poison_owner(origin.owner());
+                drop(active);
+                resume_unwind(panic)
+            }
+        }
+    }
+
+    pub fn observe_resource<T: 'static>(
+        &self,
+        scope: ScopeId,
+        resource: Resource<T>,
+    ) -> Result<ResourceObservation<T>, ResourceError> {
+        let state = self.resource_observation_state(scope, resource)?;
+        if state.slot().is_none() {
+            return Err(ResourceError::Missing {
+                resource: resource.id(),
+                scope,
+            });
+        }
+        Ok(ResourceObservation::new(
+            Rc::downgrade(self.runtime()),
+            scope,
+            resource,
+            state,
+        ))
+    }
+
+    pub fn observe_optional_resource<T: 'static>(
+        &self,
+        scope: ScopeId,
+        resource: Resource<T>,
+    ) -> Result<ResourceObservation<T>, ResourceError> {
+        let state = self.resource_observation_state(scope, resource)?;
+        Ok(ResourceObservation::new(
+            Rc::downgrade(self.runtime()),
+            scope,
+            resource,
+            state,
+        ))
+    }
+
+    pub fn take_resource_changes(&mut self) -> Vec<ResourceChange> {
+        self.runtime()
+            .resources
+            .borrow_mut()
+            .take_changes()
+            .into_iter()
+            .map(|(slot, resource, scope, revision)| {
+                ResourceChange::new(slot, resource, scope, revision)
+            })
+            .collect()
+    }
+
+    pub fn commit_resource_dependencies(
+        &mut self,
+        entity: EntityId,
+        dependencies: impl IntoIterator<Item = ResourceDependency>,
+    ) -> Result<(), ResourceDependencyError> {
+        self.runtime().entity_origin(entity)?;
+        let mut seen = HashSet::new();
+        let dependencies: Vec<_> = dependencies
+            .into_iter()
+            .filter(|dependency| seen.insert(*dependency))
+            .collect();
+        for dependency in dependencies.iter().copied() {
+            let current = self.runtime().resource_dependency_state(dependency)?;
+            if current != dependency.state() {
+                self.runtime().mark_entity_changed(entity);
+                return Err(ResourceDependencyError::Stale {
+                    entity,
+                    resource: dependency.resource_id(),
+                    scope: dependency.request_scope(),
+                });
+            }
+        }
+        self.runtime()
+            .resource_dependencies
+            .borrow_mut()
+            .replace(entity, dependencies);
+        Ok(())
+    }
+
+    pub fn take_resource_snapshot<T: 'static>(
+        &mut self,
+        slot: &ResourceSlot<T>,
+        encode: impl FnOnce(&T) -> Result<Vec<u8>, ResourceCodecError>,
+    ) -> Result<ResourceSnapshot, ResourceSnapshotError> {
+        slot.runtime_for(self)?;
+        self.runtime()
+            .resource_scopes
+            .borrow()
+            .resolution_chain(slot.scope())
+            .map_err(ResourceError::from)?;
+        let resource = slot.resource_id();
+        if self.runtime().resources.borrow().retention(slot.id())?
+            != ResourceRetention::SnapshotBytes
+        {
+            return Err(ResourceError::SnapshotNotAllowed { resource }.into());
+        }
+        let scope = self
+            .runtime()
+            .resource_scopes
+            .borrow()
+            .snapshot_descriptor(slot.scope())
+            .map_err(ResourceError::from)?;
+        if self.runtime().resources.borrow().scope(slot.id())? != slot.scope() {
+            return Err(ResourceError::StaleSlot { slot: slot.id() }.into());
+        }
+        let (taken, active) = self.take_resource_slot_for_access::<T>(
+            slot.id(),
+            resource,
+            "Resource snapshot encode",
+        )?;
+        let origin = taken.origin;
+        let encoded = catch_unwind(AssertUnwindSafe(|| encode(taken.value.as_ref())));
+        let payload = match encoded {
+            Ok(Ok(payload)) => payload,
+            Ok(Err(error)) => {
+                let restored = self
+                    .runtime()
+                    .restore_taken_resource(taken, ResourceRestoreDisposition::Unchanged);
+                drop(active);
+                restored?;
+                return Err(error.into());
+            }
+            Err(panic) => {
+                let _ = self
+                    .runtime()
+                    .restore_taken_resource(taken, ResourceRestoreDisposition::Poisoned);
+                self.runtime().poison_owner(origin.owner());
+                drop(active);
+                resume_unwind(panic)
+            }
+        };
+        let finished = self.runtime().resources.borrow_mut().finish_snapshot(taken);
+        let (removed, value) = match finished {
+            Ok(finished) => finished,
+            Err(failure) => {
+                let (error, taken) = *failure;
+                let restored = self
+                    .runtime()
+                    .restore_taken_resource(taken, ResourceRestoreDisposition::Unchanged);
+                drop(active);
+                restored?;
+                return Err(error.into());
+            }
+        };
+        debug_assert_eq!(removed.slot, slot.id());
+        debug_assert_eq!(removed.scope, slot.scope());
+        let snapshot = ResourceSnapshot::new(
+            removed.descriptor.id,
+            removed.descriptor.diagnostic_name.as_ref(),
+            ResourceSchemaSnapshot::new(
+                removed.descriptor.schema_name.as_ref(),
+                removed.descriptor.schema_version,
+            ),
+            removed.origin.epoch().get(),
+            scope,
+            payload,
+        );
+        self.runtime()
+            .invalidate_resource_dependencies_for_slots([removed.slot]);
+        drop(active);
+        self.runtime()
+            .drop_resource_value(removed.origin, removed.carrier, value);
+        Ok(snapshot)
+    }
+
+    pub fn restore_resource<T: 'static>(
+        &mut self,
+        scope: ScopeId,
+        resource: Resource<T>,
+        snapshot: &ResourceSnapshot,
+        migrations: &ResourceMigrationRegistry,
+        decode: impl FnOnce(&ResourceSchemaSnapshot, &[u8]) -> Result<T, ResourceCodecError>,
+    ) -> Result<ResourceSlot<T>, ResourceRestoreError> {
+        self.restore_resource_from(self.origin(), scope, resource, snapshot, migrations, decode)
+    }
+
+    pub fn restore_resource_from<T: 'static>(
+        &mut self,
+        origin: CodeOrigin,
+        scope: ScopeId,
+        resource: Resource<T>,
+        snapshot: &ResourceSnapshot,
+        migrations: &ResourceMigrationRegistry,
+        decode: impl FnOnce(&ResourceSchemaSnapshot, &[u8]) -> Result<T, ResourceCodecError>,
+    ) -> Result<ResourceSlot<T>, ResourceRestoreError> {
+        self.validate_resource_provider_origin(origin)?;
+        if resource.retention() != ResourceRetention::SnapshotBytes {
+            return Err(ResourceError::SnapshotNotAllowed {
+                resource: resource.id(),
+            }
+            .into());
+        }
+        let current_epoch = self.code_epoch();
+        if snapshot.source_epoch() > current_epoch.get() {
+            return Err(ResourceRestoreError::SnapshotFromFutureEpoch {
+                source_epoch: snapshot.source_epoch(),
+                current_epoch,
+            });
+        }
+        self.validate_resource_insertion(scope, resource)?;
+        migrations.validate(snapshot, resource)?;
+        let target_scope = self
+            .runtime()
+            .resource_scopes
+            .borrow()
+            .snapshot_descriptor(scope)
+            .map_err(ResourceError::from)?;
+        let snapshot_scope = snapshot.scope();
+        if target_scope.kind() != snapshot_scope.kind()
+            || target_scope.key() != snapshot_scope.key()
+            || target_scope.attached_workspace() != snapshot_scope.attached_workspace()
+        {
+            return Err(ResourceError::SnapshotScopeMismatch { scope }.into());
+        }
+
+        let active = self.runtime().register_static_code(
+            origin,
+            CodeCarrierKind::ActiveExecution,
+            "Resource snapshot decode",
+        );
+        let decoded = catch_unwind(AssertUnwindSafe(|| {
+            decode(snapshot.source_schema(), snapshot.payload())
+        }));
+        let value = match decoded {
+            Ok(Ok(value)) => value,
+            Ok(Err(error)) => {
+                drop(active);
+                return Err(error.into());
+            }
+            Err(panic) => {
+                self.runtime().poison_owner(origin.owner());
+                drop(active);
+                resume_unwind(panic)
+            }
+        };
+        if let Err(error) = self.validate_resource_provider_origin(origin) {
+            let dropped = catch_unwind(AssertUnwindSafe(|| drop(value)));
+            if dropped.is_err() {
+                self.runtime().poison_owner(origin.owner());
+            }
+            drop(active);
+            match dropped {
+                Ok(()) => return Err(error.into()),
+                Err(panic) => resume_unwind(panic),
+            }
+        }
+        let restored = self.install_validated_resource(origin, scope, resource, value);
+        drop(active);
+        Ok(restored)
+    }
+
+    pub(crate) fn resource_observation_state<T: 'static>(
+        &self,
+        scope: ScopeId,
+        resource: Resource<T>,
+    ) -> Result<ResourceObservationState, ResourceError> {
+        let Some(slot) = self.resolve_resource_slot(scope, resource)? else {
+            return Ok(ResourceObservationState::Missing);
+        };
+        self.validate_resource_slot_origin(slot)?;
+        let revision = self.runtime().resources.borrow().revision(slot)?;
+        Ok(ResourceObservationState::resolved(slot, revision))
+    }
+
+    fn create_resource_scope_owner(&mut self) -> Result<OwnerId, ScopeError> {
+        self.create_owner(OwnerKind::ResourceScope, Some(self.owner()))
+            .map_err(Into::into)
+    }
+
+    fn discard_resource_scope_owner(&mut self, owner: OwnerId) {
+        self.begin_owner_close(owner)
+            .expect("a newly allocated Resource scope owner must be closable");
+        self.finish_owner_close(owner)
+            .expect("an empty Resource scope owner must close immediately");
+    }
+
+    fn finish_resource_scope_close(&mut self, plan: ScopeClosePlan) -> Result<(), ResourceError> {
+        let scopes = plan.close_order().to_vec();
+        let owners = {
+            let arena = self.runtime().resource_scopes.borrow();
+            scopes
+                .iter()
+                .map(|scope| arena.owner(*scope))
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        for owner in &owners {
+            match self.owner_state(*owner)? {
+                OwnerState::Open => self.begin_owner_close(*owner)?,
+                OwnerState::Closing => {}
+                OwnerState::Poisoned => {
+                    return Err(OwnerError::Poisoned { owner: *owner }.into());
+                }
+            }
+        }
+        for owner in &owners {
+            self.preflight_owner_close(*owner)?;
+        }
+        let teardown_owners = self.runtime().closing_owner_subtrees_postorder(&owners)?;
+        let provider_owners = self
+            .runtime()
+            .resources
+            .borrow()
+            .provider_owners_for_scopes(&scopes)?;
+        self.preflight_resource_scope_providers(&teardown_owners, &provider_owners)?;
+        let failure_owner = *owners
+            .last()
+            .expect("a Resource scope close plan must contain an owner");
+        self.runtime()
+            .teardown_resource_scopes(failure_owner, &teardown_owners, &scopes)?;
+        for owner in owners {
+            self.finish_owner_close(owner)?;
+        }
+        self.runtime()
+            .resource_scopes
+            .borrow_mut()
+            .finish_close(&plan)?;
+        Ok(())
+    }
+
+    fn preflight_resource_scope_providers(
+        &self,
+        scope_owners: &[OwnerId],
+        provider_owners: &[OwnerId],
+    ) -> Result<(), OwnerError> {
+        let scope_owners: HashSet<_> = scope_owners.iter().copied().collect();
+        let providers: Vec<_> = provider_owners
+            .iter()
+            .copied()
+            .filter(|owner| !scope_owners.contains(owner))
+            .collect();
+        for owner in &providers {
+            match self.owner_state(*owner)? {
+                OwnerState::Open => {}
+                OwnerState::Closing => return Err(OwnerError::Closing { owner: *owner }),
+                OwnerState::Poisoned => return Err(OwnerError::Poisoned { owner: *owner }),
+            }
+        }
+        if let Some(owner) = self.runtime().first_executing_owner(&providers) {
+            return Err(OwnerError::ActiveCarriers { owner });
+        }
+        Ok(())
+    }
+
+    fn validate_resource_provider_origin(&self, origin: CodeOrigin) -> Result<(), ResourceError> {
+        self.validate_origin(origin)?;
+        let kind = self.owner_kind(origin.owner())?;
+        if matches!(kind, OwnerKind::Runtime | OwnerKind::Extension) {
+            Ok(())
+        } else {
+            Err(ResourceError::InvalidProviderOwner {
+                owner: origin.owner(),
+                kind,
+            })
+        }
+    }
+
+    fn validate_resource_insertion<T: 'static>(
+        &self,
+        scope: ScopeId,
+        resource: Resource<T>,
+    ) -> Result<(), ResourceError> {
+        let kind = {
+            let scopes = self.runtime().resource_scopes.borrow();
+            scopes.resolution_chain(scope)?;
+            scopes.kind(scope)?
+        };
+        self.runtime()
+            .resources
+            .borrow()
+            .validate_insert(scope, kind, resource)
+    }
+
+    fn resolve_resource_slot<T: 'static>(
+        &self,
+        scope: ScopeId,
+        resource: Resource<T>,
+    ) -> Result<Option<ResourceSlotId>, ResourceError> {
+        let chain = self
+            .runtime()
+            .resource_scopes
+            .borrow()
+            .resolution_chain(scope)?;
+        self.runtime()
+            .resources
+            .borrow()
+            .resolve(chain.as_slice(), resource)
+    }
+
+    fn validate_resource_slot_origin(
+        &self,
+        slot: ResourceSlotId,
+    ) -> Result<CodeOrigin, ResourceError> {
+        let origin = self.runtime().resources.borrow().origin(slot)?;
+        self.validate_origin(origin)?;
+        Ok(origin)
+    }
+
+    fn take_resource_for_access<T: 'static>(
+        &self,
+        slot: ResourceSlotId,
+        resource: Resource<T>,
+        label: &'static str,
+    ) -> Result<(TakenResource<T>, CodeLease), ResourceError> {
+        self.validate_resource_slot_origin(slot)?;
+        let taken = self.runtime().resources.borrow_mut().take(slot, resource)?;
+        let active = self.runtime().register_static_code(
+            taken.origin,
+            CodeCarrierKind::ActiveExecution,
+            label,
+        );
+        Ok((taken, active))
+    }
+
+    fn take_resource_slot_for_access<T: 'static>(
+        &self,
+        slot: ResourceSlotId,
+        resource: super::ResourceId,
+        label: &'static str,
+    ) -> Result<(TakenResource<T>, CodeLease), ResourceError> {
+        self.validate_resource_slot_origin(slot)?;
+        let taken = self
+            .runtime()
+            .resources
+            .borrow_mut()
+            .take_slot(slot, resource)?;
+        let active = self.runtime().register_static_code(
+            taken.origin,
+            CodeCarrierKind::ActiveExecution,
+            label,
+        );
+        Ok((taken, active))
+    }
+
+    fn read_resource_slot<T: 'static, R>(
+        &self,
+        slot: ResourceSlotId,
+        resource: Resource<T>,
+        read: impl FnOnce(&T) -> R,
+    ) -> Result<R, ResourceError> {
+        let (taken, active) = self.take_resource_for_access(slot, resource, "Resource read")?;
+        let result = catch_unwind(AssertUnwindSafe(|| read(taken.value.as_ref())));
+        match result {
+            Ok(value) => {
+                let restored = self
+                    .runtime()
+                    .restore_taken_resource(taken, ResourceRestoreDisposition::Unchanged);
+                drop(active);
+                restored?;
+                Ok(value)
+            }
+            Err(panic) => {
+                let _ = self
+                    .runtime()
+                    .restore_taken_resource(taken, ResourceRestoreDisposition::Unchanged);
+                drop(active);
+                resume_unwind(panic)
+            }
+        }
+    }
+}
+
+impl RuntimeInner {
+    fn restore_taken_resource<T: 'static>(
+        &self,
+        taken: TakenResource<T>,
+        disposition: ResourceRestoreDisposition,
+    ) -> Result<u64, ResourceError> {
+        let restored = self.resources.borrow_mut().restore(taken, disposition);
+        match restored {
+            Ok(revision) => Ok(revision),
+            Err(RestoreResourceError::RestoredPoisoned { error, origin }) => {
+                self.poison_owner(origin.owner());
+                Err(error)
+            }
+            Err(RestoreResourceError::Unrestored { error, taken }) => {
+                let taken = *taken;
+                self.poison_owner(taken.origin.owner());
+                self.drop_resource_value(taken.origin, taken.carrier, taken.value);
+                Err(error)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+    use std::collections::HashSet;
+    use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
+    use std::rc::Rc;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use crate::application::Application;
+    use crate::census::CodeCarrierKind;
+    use crate::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
+    use crate::owner::{CodeOrigin, OwnerError, OwnerKind, OwnerState};
+
+    use super::super::{
+        Resource, ResourceError, ResourceId, ResourceMigrationRegistry, ResourceRestoreError,
+        ResourceScopes, ResourceSnapshotError, ScopeError, ScopeKey, WorkspaceClosePolicy,
+    };
+
+    struct DropProbe(Rc<Cell<u32>>);
+
+    impl Drop for DropProbe {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    struct OrderProbe {
+        label: &'static str,
+        log: Rc<RefCell<Vec<&'static str>>>,
+        panic_on_drop: bool,
+    }
+
+    impl Drop for OrderProbe {
+        fn drop(&mut self) {
+            self.log.borrow_mut().push(self.label);
+            if self.panic_on_drop {
+                panic!("ordered teardown panic");
+            }
+        }
+    }
+
+    struct RestoreDropProbe(Rc<Cell<u32>>);
+
+    impl Drop for RestoreDropProbe {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    struct PanicPayloadBomb(Arc<AtomicU32>);
+
+    impl Drop for PanicPayloadBomb {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            panic!("secondary panic payload drop");
+        }
+    }
+
+    struct PanicPayloadProbe {
+        log: Rc<RefCell<Vec<&'static str>>>,
+        payload_drops: Arc<AtomicU32>,
+    }
+
+    impl Drop for PanicPayloadProbe {
+        fn drop(&mut self) {
+            self.log.borrow_mut().push("second");
+            panic_any(PanicPayloadBomb(self.payload_drops.clone()));
+        }
+    }
+
+    const WINDOW_STATE: Resource<DropProbe> = Resource::transient(
+        ResourceId::from_u128(0x6001),
+        "tests.window-state",
+        ResourceScopes::WINDOW,
+    );
+
+    const SNAPSHOT_WINDOW_STATE: Resource<DropProbe> = Resource::snapshot_bytes(
+        ResourceId::from_u128(0x6005),
+        "tests.snapshot-window-state",
+        1,
+        ResourceScopes::WINDOW,
+    );
+
+    const ORDER_STATE: Resource<OrderProbe> = Resource::transient(
+        ResourceId::from_u128(0x6007),
+        "tests.order-state",
+        ResourceScopes::ALL,
+    );
+
+    const INDEXED_STATE: Resource<u32> = Resource::transient(
+        ResourceId::from_u128(0x6009),
+        "tests.indexed-state",
+        ResourceScopes::ALL,
+    );
+
+    const RESTORE_DROP_STATE: Resource<RestoreDropProbe> = Resource::snapshot_bytes(
+        ResourceId::from_u128(0x600a),
+        "tests.restore-drop-state",
+        1,
+        ResourceScopes::APP,
+    );
+
+    fn register_drop_handler(app: &mut Application, origin: CodeOrigin, probe: OrderProbe) {
+        app.register_handler(
+            origin,
+            HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application),
+            move |_| {
+                let _ = &probe;
+            },
+        )
+        .unwrap();
+    }
+
+    struct OldWorkspaceState {
+        value: u32,
+        drops: Rc<Cell<u32>>,
+    }
+
+    impl Drop for OldWorkspaceState {
+        fn drop(&mut self) {
+            self.drops.set(self.drops.get() + 1);
+        }
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    struct NewWorkspaceState(u32);
+
+    const EPOCH_STATE_ID: ResourceId = ResourceId::from_u128(0x6003);
+    const OLD_EPOCH_STATE: Resource<OldWorkspaceState> = Resource::snapshot_bytes(
+        EPOCH_STATE_ID,
+        "tests.epoch-state",
+        1,
+        ResourceScopes::WORKSPACE,
+    );
+    const NEW_EPOCH_STATE: Resource<NewWorkspaceState> = Resource::snapshot_bytes(
+        EPOCH_STATE_ID,
+        "tests.epoch-state",
+        2,
+        ResourceScopes::WORKSPACE,
+    );
+
+    #[test]
+    fn exact_slot_dependency_index_excludes_same_resource_consumers_of_other_slots() {
+        let mut app = Application::new();
+        let app_scope = app.app_scope();
+        let window = app
+            .create_window_scope(ScopeKey::from_u128(0x6013), "window", None)
+            .unwrap();
+        let app_slot = app.provide_resource(app_scope, INDEXED_STATE, 1).unwrap();
+        app.provide_resource(window, INDEXED_STATE, 2).unwrap();
+        let app_consumer = app.new_entity(());
+        let window_consumer = app.new_entity(());
+        let app_dependency = app
+            .observe_resource(app_scope, INDEXED_STATE)
+            .unwrap()
+            .dependency();
+        let window_dependency = app
+            .observe_resource(window, INDEXED_STATE)
+            .unwrap()
+            .dependency();
+        app.commit_resource_dependencies(app_consumer.id(), [app_dependency])
+            .unwrap();
+        app.commit_resource_dependencies(window_consumer.id(), [window_dependency])
+            .unwrap();
+
+        let candidates = app
+            .runtime()
+            .resource_dependencies
+            .borrow()
+            .candidates_for_slots(&HashSet::from([app_slot.id()]));
+
+        assert_eq!(candidates, vec![(app_consumer.id(), vec![app_dependency])]);
+    }
+
+    #[test]
+    fn restore_revalidates_origin_after_decode_before_publishing() {
+        let old_drops = Rc::new(Cell::new(0));
+        let mut old_app = Application::new();
+        let old_scope = old_app.app_scope();
+        let old_slot = old_app
+            .provide_resource(
+                old_scope,
+                RESTORE_DROP_STATE,
+                RestoreDropProbe(old_drops.clone()),
+            )
+            .unwrap();
+        let snapshot = old_app
+            .take_resource_snapshot(&old_slot, |_| Ok(vec![1]))
+            .unwrap();
+        assert_eq!(old_drops.get(), 1);
+
+        let decoded_drops = Rc::new(Cell::new(0));
+        let mut app = Application::new();
+        let scope = app.app_scope();
+        let entity = app.new_entity(());
+        let entity_origin = app.runtime().entity_origin(entity.id()).unwrap();
+        let provider = app
+            .create_owner(OwnerKind::Extension, Some(entity_origin.owner()))
+            .unwrap();
+        let origin = app.owner_origin(provider).unwrap();
+        let result = app.restore_resource_from(
+            origin,
+            scope,
+            RESTORE_DROP_STATE,
+            &snapshot,
+            &ResourceMigrationRegistry::new(),
+            |_, _| {
+                drop(entity);
+                Ok(RestoreDropProbe(decoded_drops.clone()))
+            },
+        );
+
+        assert!(matches!(
+            result,
+            Err(ResourceRestoreError::Resource(ResourceError::Owner(
+                OwnerError::Closing { owner }
+            ))) if owner == provider
+        ));
+        assert_eq!(decoded_drops.get(), 1);
+        assert!(
+            app.read_optional_resource(scope, RESTORE_DROP_STATE, |_| ())
+                .unwrap()
+                .is_none()
+        );
+        assert!(app.take_resource_changes().is_empty());
+        assert_eq!(
+            app.census().count(origin, CodeCarrierKind::ActiveExecution),
+            0
+        );
+        assert_eq!(app.census().count(origin, CodeCarrierKind::TypedState), 0);
+        assert!(matches!(
+            app.owner_state(provider),
+            Err(OwnerError::Stale { owner }) if owner == provider
+        ));
+    }
+
+    #[test]
+    fn owner_teardown_orders_child_resources_before_parent_handlers() {
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let mut app = Application::new();
+        let parent = app
+            .create_owner(OwnerKind::Extension, Some(app.owner()))
+            .unwrap();
+        let child = app
+            .create_owner(OwnerKind::Extension, Some(parent))
+            .unwrap();
+        let parent_origin = app.owner_origin(parent).unwrap();
+        let child_origin = app.owner_origin(child).unwrap();
+        let scope = app.app_scope();
+        register_drop_handler(
+            &mut app,
+            parent_origin,
+            OrderProbe {
+                label: "parent-handler",
+                log: log.clone(),
+                panic_on_drop: false,
+            },
+        );
+        app.provide_resource_from(
+            child_origin,
+            scope,
+            ORDER_STATE,
+            OrderProbe {
+                label: "child-resource",
+                log: log.clone(),
+                panic_on_drop: false,
+            },
+        )
+        .unwrap();
+
+        app.begin_owner_close(parent).unwrap();
+        app.finish_owner_close(parent).unwrap();
+
+        assert_eq!(&*log.borrow(), &["child-resource", "parent-handler"]);
+    }
+
+    #[test]
+    fn secondary_panic_payload_cannot_interrupt_later_teardown() {
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let payload_drops = Arc::new(AtomicU32::new(0));
+        let mut app = Application::new();
+        let owner = app
+            .create_owner(OwnerKind::Extension, Some(app.owner()))
+            .unwrap();
+        let origin = app.owner_origin(owner).unwrap();
+        register_drop_handler(
+            &mut app,
+            origin,
+            OrderProbe {
+                label: "first",
+                log: log.clone(),
+                panic_on_drop: true,
+            },
+        );
+        let second = PanicPayloadProbe {
+            log: log.clone(),
+            payload_drops: payload_drops.clone(),
+        };
+        app.register_handler(
+            origin,
+            HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application),
+            move |_| {
+                let _ = &second;
+            },
+        )
+        .unwrap();
+        register_drop_handler(
+            &mut app,
+            origin,
+            OrderProbe {
+                label: "third",
+                log: log.clone(),
+                panic_on_drop: false,
+            },
+        );
+
+        app.begin_owner_close(owner).unwrap();
+        let panic = catch_unwind(AssertUnwindSafe(|| app.finish_owner_close(owner)));
+
+        assert!(panic.is_err());
+        assert_eq!(&*log.borrow(), &["first", "second", "third"]);
+        assert_eq!(payload_drops.load(Ordering::SeqCst), 0);
+        assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 2);
+        assert_eq!(app.owner_state(owner).unwrap(), OwnerState::Poisoned);
+    }
+
+    #[test]
+    fn active_frame_defers_scope_resource_drop_until_close_can_resume() {
+        let drops = Rc::new(Cell::new(0));
+        let mut app = Application::new();
+        let window = app
+            .create_window_scope(ScopeKey::from_u128(0x6002), "window", None)
+            .unwrap();
+        let owner = app
+            .runtime()
+            .resource_scopes
+            .borrow()
+            .owner(window)
+            .unwrap();
+        let origin = app.owner_origin(owner).unwrap();
+        let slot = app
+            .provide_resource(window, WINDOW_STATE, DropProbe(drops.clone()))
+            .unwrap();
+        let active = app.begin_frame(origin, "active Window frame").unwrap();
+
+        assert!(matches!(
+            app.close_window_scope(window),
+            Err(crate::resource::ResourceError::Owner(
+                OwnerError::ActiveCarriers { owner: blocked }
+            )) if blocked == owner
+        ));
+        assert!(slot.is_live(&app));
+        assert_eq!(drops.get(), 0);
+
+        drop(active);
+        app.close_window_scope(window).unwrap();
+        assert!(!slot.is_live(&app));
+        assert_eq!(drops.get(), 1);
+    }
+
+    #[test]
+    fn closing_scope_rejects_public_snapshot_before_encode() {
+        let drops = Rc::new(Cell::new(0));
+        let encoded = Cell::new(false);
+        let mut app = Application::new();
+        let window = app
+            .create_window_scope(ScopeKey::from_u128(0x6006), "window", None)
+            .unwrap();
+        let owner = app
+            .runtime()
+            .resource_scopes
+            .borrow()
+            .owner(window)
+            .unwrap();
+        let origin = app.owner_origin(owner).unwrap();
+        let slot = app
+            .provide_resource(window, SNAPSHOT_WINDOW_STATE, DropProbe(drops.clone()))
+            .unwrap();
+        let active = app.begin_frame(origin, "active Window frame").unwrap();
+
+        assert!(matches!(
+            app.close_window_scope(window),
+            Err(ResourceError::Owner(OwnerError::ActiveCarriers { owner: blocked }))
+                if blocked == owner
+        ));
+        drop(active);
+        let snapshot = app.take_resource_snapshot(&slot, |_| {
+            encoded.set(true);
+            Ok(Vec::new())
+        });
+
+        assert!(matches!(
+            snapshot,
+            Err(ResourceSnapshotError::Resource(ResourceError::Scope(
+                ScopeError::Closing { scope }
+            ))) if scope == window
+        ));
+        assert!(!encoded.get());
+        assert!(slot.is_live(&app));
+        assert_eq!(drops.get(), 0);
+
+        app.close_window_scope(window).unwrap();
+        assert_eq!(drops.get(), 1);
+    }
+
+    #[test]
+    fn scope_close_drops_owner_handlers_before_scope_resources() {
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let mut app = Application::new();
+        let window = app
+            .create_window_scope(ScopeKey::from_u128(0x6008), "window", None)
+            .unwrap();
+        let owner = app
+            .runtime()
+            .resource_scopes
+            .borrow()
+            .owner(window)
+            .unwrap();
+        let origin = app.owner_origin(owner).unwrap();
+        register_drop_handler(
+            &mut app,
+            origin,
+            OrderProbe {
+                label: "handler",
+                log: log.clone(),
+                panic_on_drop: false,
+            },
+        );
+        app.provide_resource(
+            window,
+            ORDER_STATE,
+            OrderProbe {
+                label: "resource",
+                log: log.clone(),
+                panic_on_drop: false,
+            },
+        )
+        .unwrap();
+
+        app.close_window_scope(window).unwrap();
+
+        assert_eq!(&*log.borrow(), &["handler", "resource"]);
+    }
+
+    #[test]
+    fn scope_close_continues_sibling_teardown_after_handler_drop_panic() {
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let mut app = Application::new();
+        let workspace = app
+            .create_workspace_scope(ScopeKey::from_u128(0x6010), "workspace")
+            .unwrap();
+        let first = app
+            .create_window_scope(ScopeKey::from_u128(0x6011), "first", Some(workspace))
+            .unwrap();
+        let second = app
+            .create_window_scope(ScopeKey::from_u128(0x6012), "second", Some(workspace))
+            .unwrap();
+        let scoped = [
+            (first, "first-handler", "first-resource", true),
+            (second, "second-handler", "second-resource", false),
+            (workspace, "workspace-handler", "workspace-resource", false),
+        ];
+        let mut slots = Vec::new();
+        let mut owners = Vec::new();
+        for (scope, handler, resource, panic_on_drop) in scoped {
+            let owner = app.runtime().resource_scopes.borrow().owner(scope).unwrap();
+            owners.push(owner);
+            let origin = app.owner_origin(owner).unwrap();
+            register_drop_handler(
+                &mut app,
+                origin,
+                OrderProbe {
+                    label: handler,
+                    log: log.clone(),
+                    panic_on_drop,
+                },
+            );
+            slots.push(
+                app.provide_resource(
+                    scope,
+                    ORDER_STATE,
+                    OrderProbe {
+                        label: resource,
+                        log: log.clone(),
+                        panic_on_drop: false,
+                    },
+                )
+                .unwrap(),
+            );
+        }
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            app.close_workspace_scope(workspace, WorkspaceClosePolicy::CloseWindows)
+        }));
+
+        assert!(panic.is_err());
+        assert_eq!(
+            &*log.borrow(),
+            &[
+                "first-handler",
+                "first-resource",
+                "second-handler",
+                "second-resource",
+                "workspace-handler",
+                "workspace-resource",
+            ]
+        );
+        assert!(slots.iter().all(|slot| !slot.is_live(&app)));
+        assert_eq!(app.owner_state(owners[0]).unwrap(), OwnerState::Poisoned);
+        assert_eq!(app.owner_state(owners[1]).unwrap(), OwnerState::Closing);
+        assert_eq!(app.owner_state(owners[2]).unwrap(), OwnerState::Closing);
+    }
+
+    #[test]
+    fn same_kernel_next_epoch_restores_a_changed_rust_type() {
+        let drops = Rc::new(Cell::new(0));
+        let mut app = Application::new();
+        let old_epoch = app.code_epoch();
+        let old_origin = app.origin();
+        let workspace = app
+            .create_workspace_scope(ScopeKey::from_u128(0x6004), "workspace")
+            .unwrap();
+        let slot = app
+            .provide_resource(
+                workspace,
+                OLD_EPOCH_STATE,
+                OldWorkspaceState {
+                    value: 41,
+                    drops: drops.clone(),
+                },
+            )
+            .unwrap();
+        let entity = app.new_entity(());
+        let dependency = app
+            .observe_resource(workspace, OLD_EPOCH_STATE)
+            .unwrap()
+            .dependency();
+        app.commit_resource_dependencies(entity.id(), [dependency])
+            .unwrap();
+        drop(entity);
+        let snapshot = app
+            .take_resource_snapshot(&slot, |state| Ok(state.value.to_le_bytes().to_vec()))
+            .unwrap();
+
+        assert_eq!(drops.get(), 1);
+        app.check_epoch_empty(old_epoch).unwrap();
+        let new_epoch = app.advance_code_epoch_after_zero().unwrap();
+        assert_eq!(new_epoch, old_epoch.checked_next().unwrap());
+        assert_eq!(app.code_epoch(), new_epoch);
+        assert_eq!(
+            app.scope_key(workspace).unwrap(),
+            ScopeKey::from_u128(0x6004)
+        );
+        assert!(matches!(
+            app.validate_origin(old_origin),
+            Err(OwnerError::EpochMismatch { .. })
+        ));
+
+        let mut migrations = crate::resource::ResourceMigrationRegistry::new();
+        migrations
+            .register(OLD_EPOCH_STATE.schema(), NEW_EPOCH_STATE)
+            .unwrap();
+        let restored = app
+            .restore_resource(
+                workspace,
+                NEW_EPOCH_STATE,
+                &snapshot,
+                &migrations,
+                |source, payload| {
+                    assert_eq!(source.name(), "tests.epoch-state");
+                    assert_eq!(source.version(), 1);
+                    let bytes: [u8; 4] = payload.try_into().map_err(|_| {
+                        crate::resource::ResourceCodecError::new("invalid state bytes")
+                    })?;
+                    Ok(NewWorkspaceState(u32::from_le_bytes(bytes) + 1))
+                },
+            )
+            .unwrap();
+
+        assert_eq!(
+            app.read_resource(workspace, NEW_EPOCH_STATE, |state| state.0)
+                .unwrap(),
+            42
+        );
+        assert_eq!(
+            app.runtime()
+                .resources
+                .borrow()
+                .origin(restored.id())
+                .unwrap()
+                .epoch(),
+            new_epoch
+        );
+        app.check_epoch_empty(old_epoch).unwrap();
+    }
+}

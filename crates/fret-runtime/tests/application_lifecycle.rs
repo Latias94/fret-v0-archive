@@ -220,7 +220,7 @@ fn closing_a_parent_atomically_fences_and_finishes_its_subtree() {
 
     app.begin_owner_close(parent).unwrap();
 
-    assert_eq!(&*order.borrow(), &["grandchild", "child"]);
+    assert!(order.borrow().is_empty());
     assert_eq!(app.owner_state(parent).unwrap(), OwnerState::Closing);
     assert_eq!(app.owner_state(child).unwrap(), OwnerState::Closing);
     assert_eq!(app.owner_state(grandchild).unwrap(), OwnerState::Closing);
@@ -236,6 +236,7 @@ fn closing_a_parent_atomically_fences_and_finishes_its_subtree() {
     assert!(app.invoke_handler(grandchild_handler, route).is_err());
 
     app.finish_owner_close(parent).unwrap();
+    assert_eq!(&*order.borrow(), &["grandchild", "child"]);
     for owner in [parent, child, grandchild] {
         assert!(matches!(
             app.owner_state(owner),
@@ -426,8 +427,9 @@ fn owner_close_continues_dropping_handlers_after_the_first_panic() {
         .unwrap();
     }
 
+    app.begin_owner_close(owner).unwrap();
     let panic = catch_unwind(AssertUnwindSafe(|| {
-        let _ = app.begin_owner_close(owner);
+        let _ = app.finish_owner_close(owner);
     }));
     assert!(panic.is_err());
     assert_eq!(drops.get(), 2);

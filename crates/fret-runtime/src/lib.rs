@@ -57,6 +57,7 @@ pub mod owner;
 pub mod platform_completion;
 pub mod platform_text_input;
 pub mod redraw_request_diagnostics;
+pub mod resource;
 pub mod runner_accessibility_diagnostics;
 pub mod runner_frame_drive_diagnostics;
 pub mod runner_monitor_topology_diagnostics;
@@ -195,6 +196,7 @@ pub use redraw_request_diagnostics::{
     RedrawRequestCallsiteCount, WindowRedrawRequestAggregateSnapshot,
     WindowRedrawRequestDiagnosticsStore, WindowRedrawRequestWindowSnapshot,
 };
+pub use resource::Resource;
 pub use runner_accessibility_diagnostics::{
     RunnerAccessibilityDiagnosticsStore, RunnerAccessibilitySnapshot,
 };

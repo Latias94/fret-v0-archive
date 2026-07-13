@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
@@ -73,6 +73,30 @@ impl CarrierLedger {
 
     pub(crate) fn has_owner(&self, owner: OwnerId) -> bool {
         self.owner_counts.contains_key(&owner)
+    }
+
+    pub(crate) fn first_unlisted_owner_carrier(
+        &self,
+        owners: &[OwnerId],
+        removable: &HashSet<CarrierId>,
+    ) -> Option<OwnerId> {
+        owners.iter().copied().find(|owner| {
+            self.carriers.iter().any(|(carrier, record)| {
+                record.origin.owner() == *owner && !removable.contains(&carrier)
+            })
+        })
+    }
+
+    pub(crate) fn first_executing_owner(&self, owners: &[OwnerId]) -> Option<OwnerId> {
+        owners.iter().copied().find(|owner| {
+            self.carriers.values().any(|record| {
+                record.origin.owner() == *owner
+                    && matches!(
+                        record.kind,
+                        CodeCarrierKind::ActiveExecution | CodeCarrierKind::FrameLocal
+                    )
+            })
+        })
     }
 
     fn count(&self, origin: CodeOrigin, kind: CodeCarrierKind) -> usize {

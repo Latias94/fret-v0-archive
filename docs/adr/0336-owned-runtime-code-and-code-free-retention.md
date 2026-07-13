@@ -408,8 +408,9 @@ Those belong to ADRs 0335, 0337, and 0338.
 
 ## Required Evidence and Gates
 
-The contract is now `Partially aligned`. U3 implements the shared ownership kernel rather than a
-patch coordinator or retained-product claim:
+The contract is `Partially aligned`. U3 implements the shared ownership kernel and U4 extends that
+kernel through scoped typed Resources; neither unit claims a patch coordinator or a complete
+retained-product proof:
 
 - runtime-scoped generational `OwnerId`, monotonic checked `CodeEpoch`, mandatory `CodeOrigin`,
   atomic descendant fencing, and descendants-first owner teardown in
@@ -420,11 +421,16 @@ patch coordinator or retained-product claim:
 - carrier accounting for active execution, frame leases, typed Entity state, code registries, and
   origin queues, including permanent ledger poison on duplicate unregister or inconsistent counts,
   in `crates/fret-runtime/src/census.rs`;
-- unwind-safe Entity/handler execution and panic-aware reverse teardown that finishes independent
-  cleanup before resuming the first panic;
+- generational Resource scopes and slots whose typed values are registered before publication,
+  whose read/update/snapshot/decode callbacks hold active execution leases, and whose rejected
+  provider values remain caller-owned in `crates/fret-runtime/src/resource/`;
+- unwind-safe Entity/handler/Resource execution and panic-aware reverse teardown that finishes
+  independent cleanup before resuming the first panic; a failed destructor retains its census
+  blocker, and a secondary panic payload cannot interrupt later teardown;
 - focused proof in `crates/fret-runtime/tests/{application_lifecycle,code_epoch_ownership,
-  entity_lifecycle,handler_registry}.rs`, including stale-generation, false-zero, parent-subtree,
-  drop-panic, queue rejection, and 10,000-sibling unlink outcomes.
+  entity_lifecycle,handler_registry,resource_scopes,resource_observation,
+  resource_epoch_migration}.rs`, including stale-generation, false-zero, parent-subtree,
+  drop-panic, rejected ownership, queue rejection, and 10,000-sibling unlink outcomes.
 
 Full alignment still requires all of these to pass:
 
@@ -448,8 +454,10 @@ Full alignment still requires all of these to pass:
 
 U6 owns Task/Subscription cancellation and acknowledgement, U9 owns code-free retained products,
 U10 owns complete safe-point and old-epoch-zero coordination, and U13/U19 own external host
-registration fencing. Until those slices land, the U3 census must not be described as a complete
-safe point or live-code proof.
+registration fencing. U10 must also replace the public per-slot destructive Resource snapshot seam
+with a runtime-private, single-use teardown transaction capability. Until those slices land, the
+U3/U4 census and snapshot mechanisms must not be described as a complete safe point, atomic epoch
+transaction, or live-code proof.
 
 ## Current Evidence Requiring Replacement
 

@@ -284,6 +284,108 @@ handler contracts.
 - U3 is complete. U4 may build scoped Resources on the generational owner, Entity, registry, lease,
   queue, and census substrate.
 
+## U4 evidence (complete 2026-07-13)
+
+### Scoped Resource and migration gates
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-runtime --no-fail-fast` | Pass: 256 tests across 9 binaries | `crates/fret-runtime/src/resource/`, `crates/fret-runtime/tests/resource_*.rs` |
+| `cargo nextest run --release -p fret-runtime --no-fail-fast` | Pass: 255 tests across 9 binaries | `crates/fret-runtime/src/resource/`, `crates/fret-runtime/tests/resource_*.rs` |
+| `cargo check -p fret-runtime --tests` | Pass | `crates/fret-runtime/` |
+| `cargo clippy -p fret-runtime --all-targets -- -D warnings` | Pass | `crates/fret-runtime/` |
+| `cargo fmt --all -- --check` | Pass | Workspace |
+| `python3 .agents/skills/fret_skills.py validate --strict --check-anchors --check-symbols` | Pass: 19 skills checked | `.agents/skills/` |
+| `python3 tools/check_workstream_catalog.py` | Pass: 544 dedicated directories and 47 standalone notes | `docs/workstreams/README.md` |
+| `python3 tools/check_adr_supersession.py` | Pass: replacement, amendment, active-domain, and implementation-alignment metadata coherent | ADRs 0335 and 0336 |
+| `python3 tools/check_layering.py` | Pass: 102 package roles and declared dependency edges checked | `docs/dependency-policy.md` |
+| `python3 tools/check_vnext_topology.py` | Pass: 102 classified packages; 22 app-only packages have explicit CI profiles | `tools/vnext/package_disposition.toml` |
+| `python3 tools/check_surface_policy.py --compare-ref 357e06e29eed6ad78967e2c0973145e0e807ab7f` | Pass: no old-surface allowance growth | `tools/vnext/legacy_surface_allowance.toml` |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 357e06e29e --verify-compiled-inventory` | Pass: immutable mechanism manifest and compiled test inventory preserved | `tools/vnext/mechanism_baseline.toml` |
+| `cargo tree -p fret-runtime -e normal --depth 1` | Pass: no pre-vNext application, backend, host, renderer, or ecosystem dependency | `crates/fret-runtime/Cargo.toml` |
+| `python3 tools/report_largest_files.py --top 30 --min-lines 800` | Reviewed: no U4 file enters the workspace top 30; the largest new production owner is `resource/application.rs` at 1,367 lines | `crates/fret-runtime/src/resource/application.rs` |
+| `git diff --check` | Pass | Working tree |
+
+### Scenario closure
+
+1. `app_workspace_and_window_slots_are_distinct_and_resolve_nearest`, exact weak-slot handles, and
+   foreign/stale scope tests prove independent generational bindings and nearest App/Workspace/Window
+   resolution without widening Resource into Entity identity.
+2. `window_reattachment_invalidates_only_observations_whose_resolution_changes` proves Workspace
+   movement and detach preserve Window lifetime while invalidating only consumers whose provider
+   resolution changes.
+3. Explicit Window/Workspace close, scope-aware multi-root owner postorder, Application shutdown,
+   active-carrier preflight, and panic-continuation tests prove deterministic
+   handler-before-Resource, Window-before-Workspace-before-App, and descendants-before-parent
+   teardown. A cleanup retry cannot erase an external provider's poison or epoch-census blocker.
+4. Required and optional absence share one dependency state; shadowed-provider changes remain quiet,
+   override insertion/removal each publish one re-resolution change, and Resource dependencies mark
+   only affected Entity IDs.
+5. Same-slot reentry returns `Busy` in debug and release, successful updates restore the slot before
+   one revision/change publication, a caught nested panic under the same provider owner cannot
+   commit an outer update, and stale dependency replacement is atomic in every input position.
+6. Stable `ResourceId`, schema, and scope descriptors serialize without `TypeId` or typed state.
+   Snapshot/migration fixtures reconstruct a distinct Rust type in another kernel, while the
+   same-kernel epoch test proves the old epoch-local type declaration is cleared before rebase.
+7. Encode/decode errors and panics, wrong/future schema or scope, duplicate/declaration/type
+   conflicts, stale generations, destructive snapshot success, and rejected provider values all
+   preserve their declared phase semantics, notifications, Entity invalidation, and carrier census.
+
+Additional hardening limits providers to Runtime and Extension owners; uses explicit
+`RejectedResource<T>` ownership so failed origin/scope/declaration validation never executes
+unowned user `Drop` code; revalidates provider origin after decode and before publication; maintains
+an exact-slot reverse dependency index; and keeps active execution leases through typed restore or
+destruction. Code-free snapshot wire validation precedes decode, successful snapshot removal stays
+destructive when value `Drop` panics, Entity dependency indexes clear at last-strong release, mixed
+Handler/Resource teardown shares one owner/scope order, and a secondary panic payload cannot stop
+sibling cleanup or authenticate epoch zero.
+
+### Contract boundary
+
+- ADR 0335 advances to `Partially aligned`: its scoped Resource half is implemented; U5 still owns
+  transactional Extensions, ExtensionPoints, contribution fingerprints, and staged visibility.
+- `take_resource_snapshot` is a public, destructive per-slot U4 mechanism for direct tests. It is not
+  a safe-point proof, multi-slot prepare/commit transaction, replay defense, or patch authorization.
+  U10 must place it behind a runtime-private single-use teardown capability before live-code use.
+- U6 still owns Task/Subscription cancellation and `QuiescenceProof`; U9 owns sealed code-free
+  retained products. The U4 epoch-rebase seam is crate-private proof scaffolding, not a public epoch
+  setter or `OldEpochZeroProof`.
+- No old crate or public 0.1 compatibility surface was deleted in U4. U20/U23 remain the physical
+  deletion units after all in-tree consumers migrate.
+- U4 Resource updates are per-slot transactions, not a cross-owner multi-Resource transaction. U5
+  owns atomic contribution-graph visibility and U10 owns capability-bound epoch batching.
+
+### U4 closeout
+
+- All seven U4 scenarios and applicable runtime, release, ADR, skill, catalog, layering, topology,
+  surface, mechanism, formatting, clippy, and dependency gates have observed passing results.
+- `fret-runtime` is the single owner of the vNext Resource store and has no old-app, backend,
+  renderer, host, Subsecond, or ecosystem dependency.
+- U4 is complete. U5 may build one staged Extension contribution graph on the stable Resource,
+  owner, epoch, registry, teardown, observation, and census substrate.
+
+### U4 review closeout
+
+The full simplification and independent review pass found and closed provider-owner leakage,
+post-decode origin publication, cross-registry teardown ordering, exact-slot invalidation fan-out,
+snapshot retry ownership, secondary panic-payload interruption, handle-affinity coverage,
+post-removal snapshot `Drop` panic coverage, and the incomplete release gate. A proposed permanent
+scope-cleanup retry failure was disproved by
+`scope_cleanup_retry_never_clears_an_external_provider_drop_failure`.
+
+A final targeted review of the scope-aware shutdown repair found no actionable issue. It verified
+ordered, deduplicated owner subtrees, Window-before-Workspace-before-App scope teardown, ordinary
+root-child completion, poisoned-owner traversal, and the fail-closed fallback. The remaining test
+risk is only that these independently covered dimensions are not repeated in one brittle total-order
+fixture.
+
+The line-count-only split proposal was not applied. `resource/application.rs` contains one cohesive
+Application Resource facade plus its private tests; moving only the tests would not deepen the
+module. The Resource-aware `RuntimeInner` block coordinates handlers, Resources, owners, census,
+and panic payloads, so moving it behind a Resource-only module would obscure rather than reduce the
+coupling. A future split should follow a real runtime lifecycle boundary established by U5/U6, not
+an arbitrary line threshold.
+
 ## Review tail
 
 Before final closeout, run simplification and independent code review over the full diff, apply

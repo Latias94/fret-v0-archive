@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use std::collections::HashSet;
 use std::num::NonZeroU64;
 use std::thread::ThreadId;
 
@@ -76,6 +77,7 @@ pub enum OwnerKind {
     Runtime,
     Entity,
     Extension,
+    ResourceScope,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -111,6 +113,8 @@ pub enum OwnerError {
     ActiveCarriers { owner: OwnerId },
     #[error("owner {owner:?} has code that is already executing")]
     BusyCode { owner: OwnerId },
+    #[error("owner {owner:?} of kind {kind:?} cannot survive a structural code-epoch rebuild")]
+    EpochRebaseUnsupported { owner: OwnerId, kind: OwnerKind },
 }
 
 struct OwnerRecord {
@@ -244,13 +248,33 @@ impl OwnerArena {
         &self,
         owner: OwnerId,
     ) -> Result<Vec<OwnerId>, OwnerError> {
-        let order = self.subtree_postorder(owner)?;
+        self.closing_subtrees_postorder(&[owner])
+    }
+
+    pub(crate) fn closing_subtrees_postorder(
+        &self,
+        roots: &[OwnerId],
+    ) -> Result<Vec<OwnerId>, OwnerError> {
+        let order = self.subtrees_postorder(roots)?;
         for candidate in &order {
             let record = self.record(*candidate)?;
             match record.state {
                 OwnerState::Open => return Err(OwnerError::NotClosing { owner: *candidate }),
                 OwnerState::Poisoned => return Err(OwnerError::Poisoned { owner: *candidate }),
                 OwnerState::Closing => {}
+            }
+        }
+        Ok(order)
+    }
+
+    pub(crate) fn subtrees_postorder(&self, roots: &[OwnerId]) -> Result<Vec<OwnerId>, OwnerError> {
+        let mut seen = HashSet::new();
+        let mut order = Vec::new();
+        for root in roots {
+            for owner in self.subtree_postorder(*root)? {
+                if seen.insert(owner) {
+                    order.push(owner);
+                }
             }
         }
         Ok(order)
@@ -296,6 +320,44 @@ impl OwnerArena {
             }
         }
         order
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn validate_kernel_epoch_rebase(
+        &self,
+        current: CodeEpoch,
+    ) -> Result<(), OwnerError> {
+        for (slot, record) in &self.owners {
+            let owner = OwnerId::new(self.runtime, slot);
+            if record.epoch != current {
+                return Err(OwnerError::EpochMismatch {
+                    owner,
+                    expected: record.epoch,
+                    actual: current,
+                });
+            }
+            match record.state {
+                OwnerState::Open => {}
+                OwnerState::Closing => return Err(OwnerError::Closing { owner }),
+                OwnerState::Poisoned => return Err(OwnerError::Poisoned { owner }),
+            }
+            if !matches!(record.kind, OwnerKind::Runtime | OwnerKind::ResourceScope) {
+                return Err(OwnerError::EpochRebaseUnsupported {
+                    owner,
+                    kind: record.kind,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn rebase_kernel_epoch(&mut self, current: CodeEpoch, next: CodeEpoch) {
+        self.validate_kernel_epoch_rebase(current)
+            .expect("a validated kernel owner graph must remain rebaseable");
+        for record in self.owners.values_mut() {
+            record.epoch = next;
+        }
     }
 
     pub(crate) fn poison(&mut self, owner: OwnerId) {

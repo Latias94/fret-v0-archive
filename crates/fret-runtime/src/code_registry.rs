@@ -119,20 +119,7 @@ where
         &mut self,
         owners: &[OwnerId],
     ) -> Result<Vec<CodeEntry<T, M>>, TakeCodeError> {
-        let mut total = 0;
-        for owner in owners {
-            let Some(slots) = self.owner_slots.get(owner) else {
-                continue;
-            };
-            total += slots.len();
-            for slot in slots {
-                let entry = self.entries.get(*slot).ok_or(TakeCodeError::Stale)?;
-                if entry.value.is_none() {
-                    return Err(TakeCodeError::Busy);
-                }
-            }
-        }
-
+        let total = self.can_remove_owners(owners)?;
         let mut removed = Vec::with_capacity(total);
         for owner in owners {
             let slots = self.owner_slots.remove(owner).unwrap_or_default();
@@ -147,6 +134,43 @@ where
             }
         }
         Ok(removed)
+    }
+
+    pub(crate) fn can_remove_owners(&self, owners: &[OwnerId]) -> Result<usize, TakeCodeError> {
+        let mut total = 0;
+        for owner in owners {
+            let Some(slots) = self.owner_slots.get(owner) else {
+                continue;
+            };
+            total += slots.len();
+            for slot in slots {
+                let entry = self.entries.get(*slot).ok_or(TakeCodeError::Stale)?;
+                if entry.value.is_none() {
+                    return Err(TakeCodeError::Busy);
+                }
+            }
+        }
+        Ok(total)
+    }
+
+    pub(crate) fn carrier_ids_for_owners(
+        &self,
+        owners: &[OwnerId],
+    ) -> Result<Vec<CarrierId>, TakeCodeError> {
+        let mut carriers = Vec::new();
+        for owner in owners {
+            let Some(slots) = self.owner_slots.get(owner) else {
+                continue;
+            };
+            for slot in slots {
+                let entry = self.entries.get(*slot).ok_or(TakeCodeError::Stale)?;
+                if entry.value.is_none() {
+                    return Err(TakeCodeError::Busy);
+                }
+                carriers.push(entry.carrier);
+            }
+        }
+        Ok(carriers)
     }
 
     pub(crate) fn remove_all(&mut self) -> Result<Vec<CodeEntry<T, M>>, TakeCodeError> {

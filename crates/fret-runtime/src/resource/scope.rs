@@ -1,0 +1,798 @@
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use slotmap::SlotMap;
+
+pub use super::id::ScopeKey;
+use crate::owner::{OwnerId, RuntimeId};
+
+slotmap::new_key_type! {
+    struct ScopeSlot;
+}
+
+/// Runtime-scoped generational identity for one live Resource scope.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ScopeId {
+    runtime: RuntimeId,
+    slot: ScopeSlot,
+}
+
+impl ScopeId {
+    const fn new(runtime: RuntimeId, slot: ScopeSlot) -> Self {
+        Self { runtime, slot }
+    }
+}
+
+/// The three lifetime domains supported by scoped Resource resolution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ScopeKind {
+    App,
+    Workspace,
+    Window,
+}
+
+/// Explicit handling for Windows attached to a Workspace that is closing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum WorkspaceClosePolicy {
+    CloseWindows,
+    DetachWindows,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum ScopeError {
+    #[error(transparent)]
+    Owner(#[from] crate::owner::OwnerError),
+    #[error("scope {scope:?} belongs to another application")]
+    Foreign { scope: ScopeId },
+    #[error("scope {scope:?} is stale")]
+    Stale { scope: ScopeId },
+    #[error("scope {scope:?} is closing")]
+    Closing { scope: ScopeId },
+    #[error("scope {scope:?} is not closing")]
+    NotClosing { scope: ScopeId },
+    #[error("scope {scope:?} has kind {actual:?}, expected {expected:?}")]
+    KindMismatch {
+        scope: ScopeId,
+        expected: ScopeKind,
+        actual: ScopeKind,
+    },
+    #[error("scope key {key} is already live")]
+    DuplicateKey { key: ScopeKey },
+    #[error("scope key {key} is reserved for the application scope")]
+    ReservedKey { key: ScopeKey },
+    #[error("the application scope cannot be closed independently")]
+    AppScope,
+    #[error("workspace scope {workspace:?} still has {count} attached windows")]
+    AttachedWindows { workspace: ScopeId, count: usize },
+    #[error("scope {scope:?} still has live lifetime children")]
+    HasLifetimeChildren { scope: ScopeId },
+    #[error("scope close order is inconsistent")]
+    InvalidCloseOrder,
+}
+
+/// Stable scope and attachment data captured without retaining a live ScopeId.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResourceSnapshotScope {
+    kind: ScopeKind,
+    key: ScopeKey,
+    attached_workspace: Option<ScopeKey>,
+}
+
+impl ResourceSnapshotScope {
+    pub(crate) const fn new(
+        kind: ScopeKind,
+        key: ScopeKey,
+        attached_workspace: Option<ScopeKey>,
+    ) -> Self {
+        Self {
+            kind,
+            key,
+            attached_workspace,
+        }
+    }
+
+    pub const fn kind(&self) -> ScopeKind {
+        self.kind
+    }
+
+    pub const fn key(&self) -> ScopeKey {
+        self.key
+    }
+
+    pub const fn attached_workspace(&self) -> Option<ScopeKey> {
+        self.attached_workspace
+    }
+
+    pub(crate) fn is_structurally_valid(&self) -> bool {
+        match self.kind {
+            ScopeKind::App => self.key == ScopeKey::APP && self.attached_workspace.is_none(),
+            ScopeKind::Workspace => self.key != ScopeKey::APP && self.attached_workspace.is_none(),
+            ScopeKind::Window => {
+                self.key != ScopeKey::APP && self.attached_workspace != Some(ScopeKey::APP)
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ScopeState {
+    Open,
+    Closing,
+}
+
+struct ScopeRecord {
+    kind: ScopeKind,
+    key: ScopeKey,
+    name: Arc<str>,
+    owner: OwnerId,
+    state: ScopeState,
+    lifetime_parent: Option<ScopeSlot>,
+    lifetime_children: BTreeMap<ScopeKey, ScopeSlot>,
+    attached_workspace: Option<ScopeSlot>,
+    attached_windows: BTreeMap<ScopeKey, ScopeSlot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ScopeClosePlan {
+    close_order: Vec<ScopeId>,
+    resolution_changed: Vec<ScopeId>,
+}
+
+pub(crate) struct ScopeResolutionChain {
+    scopes: [ScopeId; 3],
+    len: usize,
+}
+
+impl ScopeResolutionChain {
+    fn one(scope: ScopeId) -> Self {
+        Self {
+            scopes: [scope; 3],
+            len: 1,
+        }
+    }
+
+    fn two(first: ScopeId, second: ScopeId) -> Self {
+        Self {
+            scopes: [first, second, second],
+            len: 2,
+        }
+    }
+
+    fn three(first: ScopeId, second: ScopeId, third: ScopeId) -> Self {
+        Self {
+            scopes: [first, second, third],
+            len: 3,
+        }
+    }
+
+    pub(crate) fn as_slice(&self) -> &[ScopeId] {
+        &self.scopes[..self.len]
+    }
+}
+
+impl ScopeClosePlan {
+    pub(crate) fn close_order(&self) -> &[ScopeId] {
+        &self.close_order
+    }
+
+    pub(crate) fn resolution_changed(&self) -> &[ScopeId] {
+        &self.resolution_changed
+    }
+}
+
+pub(crate) struct ScopeArena {
+    runtime: RuntimeId,
+    scopes: SlotMap<ScopeSlot, ScopeRecord>,
+    by_key: HashMap<ScopeKey, ScopeSlot>,
+    app: ScopeId,
+}
+
+impl ScopeArena {
+    pub(crate) fn new(runtime: RuntimeId, app_owner: OwnerId) -> Self {
+        let mut scopes = SlotMap::with_key();
+        let app_slot = scopes.insert(ScopeRecord {
+            kind: ScopeKind::App,
+            key: ScopeKey::APP,
+            name: Arc::from("app"),
+            owner: app_owner,
+            state: ScopeState::Open,
+            lifetime_parent: None,
+            lifetime_children: BTreeMap::new(),
+            attached_workspace: None,
+            attached_windows: BTreeMap::new(),
+        });
+        let mut by_key = HashMap::new();
+        by_key.insert(ScopeKey::APP, app_slot);
+        Self {
+            runtime,
+            scopes,
+            by_key,
+            app: ScopeId::new(runtime, app_slot),
+        }
+    }
+
+    pub(crate) fn app_scope(&self) -> ScopeId {
+        self.app
+    }
+
+    pub(crate) fn kind(&self, scope: ScopeId) -> Result<ScopeKind, ScopeError> {
+        self.record(scope).map(|record| record.kind)
+    }
+
+    pub(crate) fn key(&self, scope: ScopeId) -> Result<ScopeKey, ScopeError> {
+        self.record(scope).map(|record| record.key)
+    }
+
+    pub(crate) fn name(&self, scope: ScopeId) -> Result<&str, ScopeError> {
+        self.record(scope).map(|record| record.name.as_ref())
+    }
+
+    pub(crate) fn owner(&self, scope: ScopeId) -> Result<OwnerId, ScopeError> {
+        self.record(scope).map(|record| record.owner)
+    }
+
+    pub(crate) fn create_workspace(
+        &mut self,
+        key: ScopeKey,
+        name: impl AsRef<str>,
+        owner: OwnerId,
+    ) -> Result<ScopeId, ScopeError> {
+        self.insert_scope(ScopeKind::Workspace, key, name, owner, None)
+    }
+
+    pub(crate) fn create_window(
+        &mut self,
+        key: ScopeKey,
+        name: impl AsRef<str>,
+        owner: OwnerId,
+        workspace: Option<ScopeId>,
+    ) -> Result<ScopeId, ScopeError> {
+        let workspace_slot = workspace
+            .map(|workspace| self.open_scope_of_kind(workspace, ScopeKind::Workspace))
+            .transpose()?;
+        self.insert_scope(ScopeKind::Window, key, name, owner, workspace_slot)
+    }
+
+    fn insert_scope(
+        &mut self,
+        kind: ScopeKind,
+        key: ScopeKey,
+        name: impl AsRef<str>,
+        owner: OwnerId,
+        attached_workspace: Option<ScopeSlot>,
+    ) -> Result<ScopeId, ScopeError> {
+        if key == ScopeKey::APP {
+            return Err(ScopeError::ReservedKey { key });
+        }
+        if self.by_key.contains_key(&key) {
+            return Err(ScopeError::DuplicateKey { key });
+        }
+
+        let app_slot = self.app.slot;
+        let slot = self.scopes.insert(ScopeRecord {
+            kind,
+            key,
+            name: Arc::from(name.as_ref()),
+            owner,
+            state: ScopeState::Open,
+            lifetime_parent: Some(app_slot),
+            lifetime_children: BTreeMap::new(),
+            attached_workspace,
+            attached_windows: BTreeMap::new(),
+        });
+        self.by_key.insert(key, slot);
+        self.scopes
+            .get_mut(app_slot)
+            .expect("the application scope must remain live")
+            .lifetime_children
+            .insert(key, slot);
+        if let Some(workspace) = attached_workspace {
+            self.scopes
+                .get_mut(workspace)
+                .expect("a validated Workspace must remain live")
+                .attached_windows
+                .insert(key, slot);
+        }
+        Ok(ScopeId::new(self.runtime, slot))
+    }
+
+    pub(crate) fn reattach_window(
+        &mut self,
+        window: ScopeId,
+        workspace: Option<ScopeId>,
+    ) -> Result<bool, ScopeError> {
+        let window_slot = self.open_scope_of_kind(window, ScopeKind::Window)?;
+        let next_workspace = workspace
+            .map(|workspace| self.open_scope_of_kind(workspace, ScopeKind::Workspace))
+            .transpose()?;
+        let previous_workspace = self
+            .scopes
+            .get(window_slot)
+            .expect("a validated Window must remain live")
+            .attached_workspace;
+
+        if previous_workspace == next_workspace {
+            return Ok(false);
+        }
+
+        let window_key = self
+            .scopes
+            .get(window_slot)
+            .expect("a validated Window must remain live")
+            .key;
+        if let Some(previous) = previous_workspace {
+            self.scopes
+                .get_mut(previous)
+                .expect("an attached Workspace cannot disappear while its Window is open")
+                .attached_windows
+                .remove(&window_key);
+        }
+        self.scopes
+            .get_mut(window_slot)
+            .expect("a validated Window must remain live")
+            .attached_workspace = next_workspace;
+        if let Some(next) = next_workspace {
+            self.scopes
+                .get_mut(next)
+                .expect("a validated Workspace must remain live")
+                .attached_windows
+                .insert(window_key, window_slot);
+        }
+        Ok(true)
+    }
+
+    pub(crate) fn window_workspace(&self, window: ScopeId) -> Result<Option<ScopeId>, ScopeError> {
+        let slot = self.scope_of_kind(window, ScopeKind::Window)?;
+        Ok(self
+            .scopes
+            .get(slot)
+            .expect("a validated Window must remain live")
+            .attached_workspace
+            .map(|workspace| ScopeId::new(self.runtime, workspace)))
+    }
+
+    pub(crate) fn attached_windows(&self, workspace: ScopeId) -> Result<Vec<ScopeId>, ScopeError> {
+        let slot = self.scope_of_kind(workspace, ScopeKind::Workspace)?;
+        Ok(self
+            .scopes
+            .get(slot)
+            .expect("a validated Workspace must remain live")
+            .attached_windows
+            .values()
+            .copied()
+            .map(|window| ScopeId::new(self.runtime, window))
+            .collect())
+    }
+
+    pub(crate) fn shutdown_order(&self) -> Vec<ScopeId> {
+        let mut scopes: Vec<_> = self
+            .scopes
+            .iter()
+            .map(|(slot, record)| (record.kind, record.key, ScopeId::new(self.runtime, slot)))
+            .collect();
+        scopes.sort_by_key(|(kind, key, _)| {
+            let rank = match kind {
+                ScopeKind::Window => 0,
+                ScopeKind::Workspace => 1,
+                ScopeKind::App => 2,
+            };
+            (rank, *key)
+        });
+        scopes.into_iter().map(|(_, _, scope)| scope).collect()
+    }
+
+    pub(crate) fn resolution_chain(
+        &self,
+        scope: ScopeId,
+    ) -> Result<ScopeResolutionChain, ScopeError> {
+        let record = self.open_record(scope)?;
+        let chain = match record.kind {
+            ScopeKind::App => ScopeResolutionChain::one(scope),
+            ScopeKind::Workspace => ScopeResolutionChain::two(scope, self.app),
+            ScopeKind::Window => {
+                if let Some(workspace) = record.attached_workspace {
+                    let workspace = ScopeId::new(self.runtime, workspace);
+                    self.open_scope_of_kind(workspace, ScopeKind::Workspace)?;
+                    ScopeResolutionChain::three(scope, workspace, self.app)
+                } else {
+                    ScopeResolutionChain::two(scope, self.app)
+                }
+            }
+        };
+        Ok(chain)
+    }
+
+    pub(crate) fn snapshot_descriptor(
+        &self,
+        scope: ScopeId,
+    ) -> Result<ResourceSnapshotScope, ScopeError> {
+        let record = self.record(scope)?;
+        let attached_workspace = record
+            .attached_workspace
+            .map(|workspace| {
+                self.scopes
+                    .get(workspace)
+                    .map(|workspace| workspace.key)
+                    .ok_or(ScopeError::InvalidCloseOrder)
+            })
+            .transpose()?;
+        Ok(ResourceSnapshotScope::new(
+            record.kind,
+            record.key,
+            attached_workspace,
+        ))
+    }
+
+    pub(crate) fn begin_close_window(
+        &mut self,
+        window: ScopeId,
+    ) -> Result<ScopeClosePlan, ScopeError> {
+        let slot = self.scope_of_kind(window, ScopeKind::Window)?;
+        if self
+            .scopes
+            .get(slot)
+            .expect("a validated Window must remain live")
+            .state
+            == ScopeState::Closing
+        {
+            return Ok(ScopeClosePlan {
+                close_order: vec![window],
+                resolution_changed: vec![window],
+            });
+        }
+        if !self
+            .scopes
+            .get(slot)
+            .expect("a validated Window must remain live")
+            .lifetime_children
+            .is_empty()
+        {
+            return Err(ScopeError::HasLifetimeChildren { scope: window });
+        }
+        self.scopes
+            .get_mut(slot)
+            .expect("a validated Window must remain live")
+            .state = ScopeState::Closing;
+        Ok(ScopeClosePlan {
+            close_order: vec![window],
+            resolution_changed: vec![window],
+        })
+    }
+
+    pub(crate) fn begin_close_workspace(
+        &mut self,
+        workspace: ScopeId,
+        policy: WorkspaceClosePolicy,
+    ) -> Result<ScopeClosePlan, ScopeError> {
+        let workspace_slot = self.scope_of_kind(workspace, ScopeKind::Workspace)?;
+        if self
+            .scopes
+            .get(workspace_slot)
+            .expect("a validated Workspace must remain live")
+            .state
+            == ScopeState::Closing
+        {
+            let mut close_order: Vec<_> = self
+                .scopes
+                .get(workspace_slot)
+                .expect("a validated Workspace must remain live")
+                .attached_windows
+                .values()
+                .copied()
+                .map(|window| ScopeId::new(self.runtime, window))
+                .collect();
+            for window in &close_order {
+                let record = self.record(*window)?;
+                if record.kind != ScopeKind::Window
+                    || record.state != ScopeState::Closing
+                    || record.attached_workspace != Some(workspace_slot)
+                {
+                    return Err(ScopeError::InvalidCloseOrder);
+                }
+            }
+            close_order.push(workspace);
+            return Ok(ScopeClosePlan {
+                resolution_changed: close_order.clone(),
+                close_order,
+            });
+        }
+        if !self
+            .scopes
+            .get(workspace_slot)
+            .expect("a validated Workspace must remain live")
+            .lifetime_children
+            .is_empty()
+        {
+            return Err(ScopeError::HasLifetimeChildren { scope: workspace });
+        }
+        let windows: Vec<_> = self
+            .scopes
+            .get(workspace_slot)
+            .expect("a validated Workspace must remain live")
+            .attached_windows
+            .values()
+            .copied()
+            .collect();
+        for window in &windows {
+            let window_id = ScopeId::new(self.runtime, *window);
+            let record = self.open_record(window_id)?;
+            if record.kind != ScopeKind::Window || record.attached_workspace != Some(workspace_slot)
+            {
+                return Err(ScopeError::InvalidCloseOrder);
+            }
+            if !record.lifetime_children.is_empty() {
+                return Err(ScopeError::HasLifetimeChildren { scope: window_id });
+            }
+        }
+
+        let window_ids: Vec<_> = windows
+            .iter()
+            .copied()
+            .map(|slot| ScopeId::new(self.runtime, slot))
+            .collect();
+        let mut close_order = Vec::with_capacity(window_ids.len() + 1);
+        match policy {
+            WorkspaceClosePolicy::CloseWindows => {
+                for window in &windows {
+                    self.scopes
+                        .get_mut(*window)
+                        .expect("a validated Window must remain live")
+                        .state = ScopeState::Closing;
+                }
+                close_order.extend(window_ids.iter().copied());
+            }
+            WorkspaceClosePolicy::DetachWindows => {
+                for window in &windows {
+                    self.scopes
+                        .get_mut(*window)
+                        .expect("a validated Window must remain live")
+                        .attached_workspace = None;
+                }
+                self.scopes
+                    .get_mut(workspace_slot)
+                    .expect("a validated Workspace must remain live")
+                    .attached_windows
+                    .clear();
+            }
+        }
+        self.scopes
+            .get_mut(workspace_slot)
+            .expect("a validated Workspace must remain live")
+            .state = ScopeState::Closing;
+        close_order.push(workspace);
+        let mut resolution_changed = window_ids;
+        resolution_changed.push(workspace);
+        Ok(ScopeClosePlan {
+            close_order,
+            resolution_changed,
+        })
+    }
+
+    pub(crate) fn finish_close(&mut self, plan: &ScopeClosePlan) -> Result<(), ScopeError> {
+        self.validate_close_order(&plan.close_order)?;
+        for scope in plan.close_order.iter().copied() {
+            self.remove_closing_scope(scope)?;
+        }
+        Ok(())
+    }
+
+    fn validate_close_order(&self, order: &[ScopeId]) -> Result<(), ScopeError> {
+        let positions: HashMap<ScopeSlot, usize> = order
+            .iter()
+            .enumerate()
+            .map(|(index, scope)| {
+                self.record(*scope).map(|record| {
+                    if record.state != ScopeState::Closing {
+                        return Err(ScopeError::NotClosing { scope: *scope });
+                    }
+                    Ok((scope.slot, index))
+                })?
+            })
+            .collect::<Result<_, _>>()?;
+        if positions.len() != order.len() {
+            return Err(ScopeError::InvalidCloseOrder);
+        }
+
+        for (index, scope) in order.iter().copied().enumerate() {
+            let record = self.record(scope)?;
+            if scope == self.app {
+                return Err(ScopeError::AppScope);
+            }
+            for child in record.lifetime_children.values() {
+                if positions
+                    .get(child)
+                    .is_none_or(|child_index| *child_index >= index)
+                {
+                    return Err(ScopeError::HasLifetimeChildren { scope });
+                }
+            }
+            if record.kind == ScopeKind::Workspace {
+                for window in record.attached_windows.values() {
+                    if positions
+                        .get(window)
+                        .is_none_or(|window_index| *window_index >= index)
+                    {
+                        return Err(ScopeError::AttachedWindows {
+                            workspace: scope,
+                            count: record.attached_windows.len(),
+                        });
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn remove_closing_scope(&mut self, scope: ScopeId) -> Result<(), ScopeError> {
+        let record = self.record(scope)?;
+        if record.state != ScopeState::Closing {
+            return Err(ScopeError::NotClosing { scope });
+        }
+        if !record.lifetime_children.is_empty() {
+            return Err(ScopeError::HasLifetimeChildren { scope });
+        }
+        if !record.attached_windows.is_empty() {
+            return Err(ScopeError::AttachedWindows {
+                workspace: scope,
+                count: record.attached_windows.len(),
+            });
+        }
+
+        let key = record.key;
+        let lifetime_parent = record.lifetime_parent;
+        let attached_workspace = record.attached_workspace;
+        self.scopes.remove(scope.slot);
+        self.by_key.remove(&key);
+        if let Some(parent) = lifetime_parent {
+            self.scopes
+                .get_mut(parent)
+                .expect("a lifetime child cannot outlive its parent")
+                .lifetime_children
+                .remove(&key);
+        }
+        if let Some(workspace) = attached_workspace
+            && let Some(workspace) = self.scopes.get_mut(workspace)
+        {
+            workspace.attached_windows.remove(&key);
+        }
+        Ok(())
+    }
+
+    fn scope_of_kind(&self, scope: ScopeId, expected: ScopeKind) -> Result<ScopeSlot, ScopeError> {
+        let record = self.record(scope)?;
+        if record.kind == expected {
+            Ok(scope.slot)
+        } else {
+            Err(ScopeError::KindMismatch {
+                scope,
+                expected,
+                actual: record.kind,
+            })
+        }
+    }
+
+    fn open_scope_of_kind(
+        &self,
+        scope: ScopeId,
+        expected: ScopeKind,
+    ) -> Result<ScopeSlot, ScopeError> {
+        let slot = self.scope_of_kind(scope, expected)?;
+        if self
+            .scopes
+            .get(slot)
+            .expect("a validated scope must remain live")
+            .state
+            == ScopeState::Closing
+        {
+            Err(ScopeError::Closing { scope })
+        } else {
+            Ok(slot)
+        }
+    }
+
+    fn open_record(&self, scope: ScopeId) -> Result<&ScopeRecord, ScopeError> {
+        let record = self.record(scope)?;
+        if record.state == ScopeState::Closing {
+            Err(ScopeError::Closing { scope })
+        } else {
+            Ok(record)
+        }
+    }
+
+    fn record(&self, scope: ScopeId) -> Result<&ScopeRecord, ScopeError> {
+        if scope.runtime != self.runtime {
+            return Err(ScopeError::Foreign { scope });
+        }
+        self.scopes
+            .get(scope.slot)
+            .ok_or(ScopeError::Stale { scope })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::code_epoch::CodeEpoch;
+    use crate::owner::OwnerArena;
+
+    fn arena() -> ScopeArena {
+        let runtime = RuntimeId::allocate();
+        let owners = OwnerArena::new(runtime, CodeEpoch::initial());
+        ScopeArena::new(runtime, owners.root())
+    }
+
+    #[test]
+    fn attachment_is_separate_from_lifetime_parentage() {
+        let mut scopes = arena();
+        let owner = scopes.owner(scopes.app_scope()).unwrap();
+        let first = scopes
+            .create_workspace(ScopeKey::from_u128(1), "first", owner)
+            .unwrap();
+        let second = scopes
+            .create_workspace(ScopeKey::from_u128(2), "second", owner)
+            .unwrap();
+        let window = scopes
+            .create_window(ScopeKey::from_u128(3), "window", owner, Some(first))
+            .unwrap();
+
+        scopes.reattach_window(window, Some(second)).unwrap();
+
+        assert_eq!(scopes.window_workspace(window).unwrap(), Some(second));
+        assert!(scopes.attached_windows(first).unwrap().is_empty());
+        assert_eq!(scopes.attached_windows(second).unwrap(), vec![window]);
+    }
+
+    #[test]
+    fn close_windows_policy_is_deterministic_and_aba_safe() {
+        let mut scopes = arena();
+        let owner = scopes.owner(scopes.app_scope()).unwrap();
+        let workspace = scopes
+            .create_workspace(ScopeKey::from_u128(10), "workspace", owner)
+            .unwrap();
+        let second = scopes
+            .create_window(ScopeKey::from_u128(12), "second", owner, Some(workspace))
+            .unwrap();
+        let first = scopes
+            .create_window(ScopeKey::from_u128(11), "first", owner, Some(workspace))
+            .unwrap();
+
+        let plan = scopes
+            .begin_close_workspace(workspace, WorkspaceClosePolicy::CloseWindows)
+            .unwrap();
+        assert_eq!(plan.close_order(), &[first, second, workspace]);
+        scopes.finish_close(&plan).unwrap();
+
+        let replacement = scopes
+            .create_window(ScopeKey::from_u128(11), "replacement", owner, None)
+            .unwrap();
+        assert_ne!(first, replacement);
+        assert!(matches!(scopes.kind(first), Err(ScopeError::Stale { .. })));
+    }
+
+    #[test]
+    fn snapshot_descriptors_use_stable_keys_instead_of_runtime_ids() {
+        let mut scopes = arena();
+        let owner = scopes.owner(scopes.app_scope()).unwrap();
+        let workspace = scopes
+            .create_workspace(ScopeKey::from_u128(20), "workspace", owner)
+            .unwrap();
+        let window = scopes
+            .create_window(ScopeKey::from_u128(21), "window", owner, Some(workspace))
+            .unwrap();
+
+        let descriptor = scopes.snapshot_descriptor(window).unwrap();
+        assert_eq!(descriptor.kind(), ScopeKind::Window);
+        assert_eq!(descriptor.key(), ScopeKey::from_u128(21));
+        assert_eq!(
+            descriptor.attached_workspace(),
+            Some(ScopeKey::from_u128(20))
+        );
+        assert!(descriptor.is_structurally_valid());
+    }
+}

@@ -58,6 +58,7 @@ struct EntityEntry {
 }
 
 pub(crate) struct RemovedEntity {
+    pub(crate) id: EntityId,
     pub(crate) value: Box<dyn Any>,
     pub(crate) origin: CodeOrigin,
     pub(crate) carrier: CarrierId,
@@ -209,6 +210,7 @@ impl EntityStore {
         }
         let mut entry = self.entries.remove(entity.slot)?;
         Some(RemovedEntity {
+            id: entity,
             value: entry
                 .value
                 .take()
@@ -221,7 +223,8 @@ impl EntityStore {
     pub(crate) fn remove_all(&mut self) -> Vec<RemovedEntity> {
         self.entries
             .drain()
-            .map(|(_, mut entry)| RemovedEntity {
+            .map(|(slot, mut entry)| RemovedEntity {
+                id: EntityId::new(self.runtime, slot),
                 value: entry
                     .value
                     .take()

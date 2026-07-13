@@ -29,9 +29,10 @@
     }
   ],
   "repro": {
-    "summary": "Exercise scoped Resource ownership and migration on top of the completed U3 runtime kernel.",
+    "summary": "Re-run the completed scoped Resource ownership, observation, teardown, and migration contract before building transactional Extensions.",
     "commands": [
-      "cargo nextest run -p fret-runtime",
+      "cargo nextest run -p fret-runtime --no-fail-fast",
+      "cargo nextest run --release -p fret-runtime --no-fail-fast",
       "python3 tools/check_layering.py",
       "python3 tools/check_surface_policy.py --compare-ref 357e06e29eed6ad78967e2c0973145e0e807ab7f"
     ]
@@ -52,6 +53,10 @@
     {
       "name": "crate-layering",
       "command": "python3 tools/check_layering.py"
+    },
+    {
+      "name": "u4-resource-release",
+      "command": "cargo nextest run --release -p fret-runtime --no-fail-fast"
     },
     {
       "name": "vnext-topology",
@@ -80,7 +85,11 @@
     "crates/fret-runtime/tests/application_lifecycle.rs",
     "crates/fret-runtime/tests/code_epoch_ownership.rs",
     "crates/fret-runtime/tests/entity_lifecycle.rs",
-    "crates/fret-runtime/tests/handler_registry.rs"
+    "crates/fret-runtime/tests/handler_registry.rs",
+    "crates/fret-runtime/src/resource/mod.rs",
+    "crates/fret-runtime/tests/resource_scopes.rs",
+    "crates/fret-runtime/tests/resource_observation.rs",
+    "crates/fret-runtime/tests/resource_epoch_migration.rs"
   ],
   "adr_refs": [
     "docs/adr/0334-public-authoring-and-element-lowering-v2.md",

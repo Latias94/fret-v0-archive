@@ -12,7 +12,7 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
 - [x] **U1 - Freeze vNext contracts and active truth**
 - [x] **U2 - Lock baselines, package roles, and migration gates**
 - [x] **U3 - Establish concrete runtime and epoch ownership**
-- [ ] **U4 - Implement scoped Resources**
+- [x] **U4 - Implement scoped Resources**
 - [ ] **U5 - Implement transactional Extensions**
 - [ ] **U6 - Make Task and Subscription quiescent**
 - [ ] **U7 - Remove UiHost propagation and merge UI integration**
@@ -37,13 +37,13 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
 
 ## Current slice
 
-- Implement U4 scoped App, Workspace, and Window Resource owners without widening Entity into
-  ambient state.
-- Give Resource slots stable explicit identity; keep `TypeId` epoch-local and out of snapshots,
-  diagnostics correlation, and cross-epoch matching.
-- Implement nearest-scope lookup, observation, Window-to-Workspace reattachment, and deterministic
-  invalidation of only affected consumers.
-- Define code-free versioned snapshots and migration registries that serialize under the old epoch,
-  drop typed state before zero, and restore only through new-epoch code.
-- Close U4 with scope, observation, migration, stale-generation, panic, and wrong-schema tests plus
-  the cumulative U3 runtime, ADR, layering, surface, mechanism, fmt, and clippy gates.
+- Implement U5 inert Extension manifests, typed ExtensionPoints, provider declarations, and a
+  complete staged contribution graph without exposing mutable live Application state.
+- Validate dependencies, cycles, identity conflicts, Resource ownership, contribution cardinality,
+  and deterministic ordering before any live revision changes.
+- Narrow attributed Resource provision to the Extension transaction commit path while preserving
+  U4's explicit rejected-value ownership and provider/epoch attribution.
+- Make fresh install, replacement, uninstall, and cascade visibility one prevalidated graph swap;
+  destructive close failures must retain poison/restart evidence rather than claim rollback.
+- Close U5 with graph fingerprint, conflict, dependency, ordering, staging-capability, replacement,
+  teardown-failure, ADR, boundary, surface, fmt, clippy, and cumulative runtime gates.

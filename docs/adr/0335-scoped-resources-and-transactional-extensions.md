@@ -4,7 +4,7 @@
 {
   "schema_version": 1,
   "status": "accepted-vnext-contract-freeze",
-  "alignment": "not-implemented",
+  "alignment": "partially-aligned",
   "vnext_contract_domains": [
     "scoped-resources",
     "transactional-extensions"
@@ -29,7 +29,7 @@
 
 Status: Accepted (vNext contract freeze)
 
-Alignment: Not implemented
+Alignment: Partially aligned
 
 Date: 2026-07-12
 
@@ -92,6 +92,11 @@ Scope teardown is descendants-first and deterministic. Window descendants close 
 Window scope; Workspace-attached Windows and child scopes close or detach according to an explicit
 teardown plan before Workspace Resources drop; App closes last.
 
+Resource destruction is destructive even when `Drop` panics. Independent handlers and Resources
+still receive one teardown attempt, the failed provider remains poisoned with an explicit carrier
+ledger blocker, and no retry may certify epoch zero. A retry may finish structural scope cleanup;
+that cleanup result does not clear the provider failure or turn the runtime healthy again.
+
 ### 2. Give every Resource stable identity and schema metadata
 
 A Resource declaration has a stable, versioned identity independent of Rust type identity:
@@ -121,6 +126,10 @@ Each installed slot records:
 - a monotonically increasing revision;
 - the current epoch-local typed value;
 - its migration capability and code-carrier ledger entry under ADR 0336.
+
+Only a Runtime or Extension owner may provide a Resource. Entity and Resource-scope owners are
+lifetime consumers rather than provider authorities and are rejected before value ownership or
+decode begins.
 
 ### 3. Separate required and optional lookup
 
@@ -156,6 +165,11 @@ but cannot change correctness semantics.
 Notifications are commit-after and cannot observe a leased-out or half-mutated value. Stronger
 invalidation requirements win when multiple observations coalesce in one runtime turn.
 
+Provider ownership transfers only after origin, scope, declaration, type, and duplicate-provider
+validation succeeds. A rejected provision returns the original typed value to its caller together
+with the structured reason; the runtime does not run unowned user `Drop` code or register a phantom
+typed-state carrier for a value it never accepted.
+
 ### 5. Restrict cross-epoch Resource persistence to code-free data
 
 An epoch-persistent Resource crosses a patch boundary only as:
@@ -172,8 +186,18 @@ The old typed Resource value and all of its drop glue are destroyed before ADR 0
 application. New-epoch code loads a descriptor, validates the schema, and reconstructs or migrates a
 new typed value afterward. A migration cannot call back into old code or retain both typed values.
 
+Restore validates the provider origin before decode and validates it again after decode before slot
+publication. If the decode callback closes or invalidates that owner, the decoded value is destroyed
+under the active execution lease and the restore fails without publishing a slot.
+
 Resource snapshots are process-local live-code data. They are not a general persistence format or
 a stable Rust ABI.
+
+The U4 per-slot snapshot operation is a destructive mechanism primitive, not a patch transaction.
+It does not prove a safe point or quiescence, batch multiple slots atomically, bind a teardown
+transaction ID, or prevent replay. U10 must place it behind a runtime-private, single-use
+coordinator capability and own batch visibility and failure semantics before ADR 0337 can consume
+it.
 
 ### 6. Define an Extension as a manifest plus inert contributions
 
@@ -378,14 +402,21 @@ It amends:
 
 ## Required Evidence and Gates
 
-Implementation remains `Not implemented` until all of these are proven:
+The contract is `Partially aligned`. U4 implements the Resource half in `fret-runtime`:
 
-- App/Workspace/Window resolution, shadowing, move, detach, stale generation, and descendants-first
-  teardown tests;
-- required/optional absence observation and nearest-provider invalidation tests;
-- same-slot reentrancy, unwind, commit-before-notify, and debug/release parity tests;
-- stable Resource ID/schema snapshot, migration success, incompatible schema, and old typed-value
-  destruction tests;
+- `crates/fret-runtime/src/resource/` owns stable declarations, generational App/Workspace/Window
+  scopes, nearest lookup, exact weak slots, checked observation/update, dependency invalidation,
+  code-free snapshot envelopes, and schema migration routes;
+- `crates/fret-runtime/src/application.rs` integrates Resource carriers with owner/epoch fencing,
+  descendants-first handler/Resource teardown, panic continuation, and Application shutdown;
+- `crates/fret-runtime/tests/{resource_scopes,resource_observation,resource_epoch_migration}.rs`
+  cover scope attachment and ABA, absence/shadowing/revision semantics, rejected-value ownership,
+  stale transactions, exact-slot dependency fan-out, post-decode origin revalidation, panic
+  restoration, provider poison, snapshots, schema failure, and typed reconstruction across a
+  simulated epoch boundary.
+
+The Resource requirements above are satisfied by U4. Full alignment still requires:
+
 - complete-graph Extension conflict/dependency/cycle/order tests;
 - staging capability compile-fail tests proving no mutable app, host, spawn, or external I/O access;
 - install/replace/uninstall/cascade registry fingerprint tests;
@@ -394,6 +425,12 @@ Implementation remains `Not implemented` until all of these are proven:
 - owner attribution and zero-residue diagnostics for every contribution category;
 - an independently packaged third-party Extension that contributes a Resource, command, menu,
   custom ExtensionPoint, and official panel descriptor through public APIs only.
+
+U5 owns the complete transactional Extension graph and must narrow direct attributed Resource
+provision to its staged commit path. U6 owns Task/Subscription quiescence. U10 owns the single-use
+safe-point/teardown capability, multi-Resource snapshot transaction, restore replay defense, and
+real patch-epoch coordination. Until those units land, the U4 snapshot API is not evidence of an
+atomic Extension replacement or live-code patch.
 
 ## Reference Evidence
 
