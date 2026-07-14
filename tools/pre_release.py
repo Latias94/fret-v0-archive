@@ -148,6 +148,10 @@ def main(argv: list[str]) -> int:
         [py, str(repo_root / "tools/test_vnext_topology_references.py")],
     )
     _run_checked(
+        "vNext async lifecycle checker tests",
+        [py, str(repo_root / "tools/test_check_vnext_async_lifecycle.py")],
+    )
+    _run_checked(
         "vNext mechanism manifest contract tests",
         [
             py,
@@ -249,6 +253,10 @@ def main(argv: list[str]) -> int:
     _run_checked(
         "Execution surface policy",
         [py, str(repo_root / "tools/check_execution_surface.py")],
+    )
+    _run_checked(
+        "vNext asynchronous lifecycle policy",
+        [py, str(repo_root / "tools/check_vnext_async_lifecycle.py")],
     )
     _run_checked(
         "Stringly command parsing policy",

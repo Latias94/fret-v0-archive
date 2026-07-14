@@ -831,10 +831,10 @@ pub mod query {
     }
 
     pub use fret_query::{
-        CancellationToken, FutureSpawner, FutureSpawnerHandle, QueryCancelMode, QueryClient,
-        QueryClientSnapshot, QueryError, QueryErrorKind, QueryHandle, QueryKey, QueryPolicy,
-        QueryRetryOn, QueryRetryPolicy, QueryRetryState, QuerySnapshotEntry, QueryState,
-        QueryStatus, with_query_client,
+        CancellationToken, LegacyFutureSpawner, LegacyFutureSpawnerHandle, QueryCancelMode,
+        QueryClient, QueryClientSnapshot, QueryError, QueryErrorKind, QueryHandle, QueryKey,
+        QueryPolicy, QueryRetryOn, QueryRetryPolicy, QueryRetryState, QuerySnapshotEntry,
+        QueryState, QueryStatus, with_query_client,
     };
 }
 
@@ -854,9 +854,9 @@ pub mod mutation {
 
     pub use fret_mutation::ui::MutationHandleActionExt;
     pub use fret_mutation::{
-        CancellationToken, FutureSpawner, FutureSpawnerHandle, MutationConcurrencyPolicy,
-        MutationError, MutationErrorKind, MutationHandle, MutationPolicy, MutationState,
-        MutationStatus,
+        CancellationToken, LegacyFutureSpawner, LegacyFutureSpawnerHandle,
+        MutationConcurrencyPolicy, MutationError, MutationErrorKind, MutationHandle,
+        MutationPolicy, MutationState, MutationStatus,
     };
 }
 

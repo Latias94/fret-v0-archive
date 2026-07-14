@@ -4,9 +4,9 @@ use std::future::Future;
 use fret_query::ui::QueryElementContextExt as _;
 pub use fret_query::with_query_client;
 pub use fret_query::{
-    CancellationToken, FutureSpawner, FutureSpawnerHandle, QueryCancelMode, QueryClient,
-    QueryError, QueryErrorKind, QueryHandle, QueryKey, QueryPolicy, QueryRetryPolicy, QueryState,
-    QueryStatus,
+    CancellationToken, LegacyFutureSpawner, LegacyFutureSpawnerHandle, QueryCancelMode,
+    QueryClient, QueryError, QueryErrorKind, QueryHandle, QueryKey, QueryPolicy, QueryRetryPolicy,
+    QueryState, QueryStatus,
 };
 use fret_ui::UiHost;
 

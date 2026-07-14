@@ -281,7 +281,12 @@ impl ExtensionRegistrar {
         contribution: ContributionId,
         kind: ExtensionContributionKind,
     ) -> Result<(), ExtensionStageError> {
-        if !matches!(kind, ExtensionContributionKind::Handler) {
+        if !matches!(
+            kind,
+            ExtensionContributionKind::Handler
+                | ExtensionContributionKind::Task
+                | ExtensionContributionKind::Subscription
+        ) {
             return Err(ExtensionStageError::InvalidCapabilityKind { kind });
         }
         self.validate_contribution_id(contribution)?;
@@ -549,7 +554,7 @@ mod tests {
     }
 
     #[test]
-    fn defers_only_handler_capabilities_until_task_lifecycle_exists() {
+    fn defers_only_runtime_owned_code_capabilities() {
         let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
             ExtensionId::from_u128(0x9f1),
             "capability-test",
@@ -557,13 +562,25 @@ mod tests {
         ))
         .unwrap();
 
-        assert_eq!(
-            registrar.declare_owned_capability(
+        registrar
+            .declare_owned_capability(
                 ContributionId::from_u128(0x9f2),
                 ExtensionContributionKind::Task,
+            )
+            .unwrap();
+        registrar
+            .declare_owned_capability(
+                ContributionId::from_u128(0x9f3),
+                ExtensionContributionKind::Subscription,
+            )
+            .unwrap();
+        assert_eq!(
+            registrar.declare_owned_capability(
+                ContributionId::from_u128(0x9f4),
+                ExtensionContributionKind::Registry,
             ),
             Err(ExtensionStageError::InvalidCapabilityKind {
-                kind: ExtensionContributionKind::Task,
+                kind: ExtensionContributionKind::Registry,
             })
         );
     }

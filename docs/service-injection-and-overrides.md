@@ -37,14 +37,18 @@ See also: `docs/integrating-tokio-and-reqwest.md`.
 ```rust
 use std::sync::Arc;
 
-use fret_query::{FutureSpawnerHandle, TokioSpawner};
+use fret_query::{LegacyFutureSpawnerHandle, TokioSpawner};
 
 fn install_tokio_spawner(app: &mut fret_app::App) {
     let spawner = TokioSpawner::try_current().expect("Tokio runtime missing");
-    let spawner: FutureSpawnerHandle = Arc::new(spawner);
-    app.set_global::<FutureSpawnerHandle>(spawner);
+    let spawner: LegacyFutureSpawnerHandle = Arc::new(spawner);
+    app.set_global::<LegacyFutureSpawnerHandle>(spawner);
 }
 ```
+
+`LegacyFutureSpawnerHandle` is the quarantined Query/Mutation raw-future bridge scheduled for
+removal in U21. Framework-owned asynchronous work must use owner-bound `Task` / `Subscription`
+drivers and the managed executor lane.
 
 ### Recommendations
 
@@ -145,7 +149,7 @@ best for services and configuration, not for frequently-mutating UI state.
   `DepsBuilder::global_token::<T>()` when the host exposes global revisions.
 - `fret-query` uses globals for runner integration:
   - `DispatcherHandle` (required),
-  - `FutureSpawnerHandle` (required only for async fetch variants).
+  - `LegacyFutureSpawnerHandle` (temporary, required only for current async fetch variants).
 
 Keeping these as globals makes it possible for apps to:
 

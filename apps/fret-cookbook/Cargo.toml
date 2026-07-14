@@ -28,7 +28,7 @@ fret-ui-assets = { path = "../../ecosystem/fret-ui-assets", default-features = f
 fret-icons = { path = "../../ecosystem/fret-icons", optional = true }
 fret-icons-lucide = { path = "../../ecosystem/fret-icons-lucide", default-features = false, optional = true }
 fret-undo = { path = "../../ecosystem/fret-undo", optional = true }
-fret-executor = { path = "../../ecosystem/fret-executor", optional = true }
+fret-executor = { path = "../../ecosystem/fret-executor", optional = true, features = ["tokio"] }
 fret-genui-core = { path = "../../ecosystem/fret-genui-core", optional = true }
 fret-genui-shadcn = { path = "../../ecosystem/fret-genui-shadcn", optional = true }
 fret-ui-kit = { path = "../../ecosystem/fret-ui-kit", default-features = false, optional = true }
@@ -55,7 +55,7 @@ cookbook-image-assets = ["dep:fret-ui-assets"]
 # LocalState-first selector helpers used by selected cookbook examples.
 cookbook-state = ["fret/state-selector"]
 cookbook-query = ["fret/state-query"]
-cookbook-mutation = ["dep:tokio", "fret/state-mutation"]
+cookbook-mutation = ["dep:tokio", "dep:fret-executor", "fret/state-mutation"]
 cookbook-router = ["fret/router"]
 cookbook-undo = ["dep:fret-undo"]
 cookbook-async = ["dep:fret-executor"]

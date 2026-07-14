@@ -1,6 +1,4 @@
-use std::future::Future;
 use std::path::PathBuf;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,13 +7,14 @@ use fret::app::{LocalState, LocalStateTxn};
 use fret::children::UiElementSinkExt as _;
 use fret::icons::IconId;
 use fret::mutation::{
-    CancellationToken, FutureSpawner, FutureSpawnerHandle, MutationConcurrencyPolicy,
-    MutationError, MutationHandle, MutationPolicy, MutationState,
+    CancellationToken, LegacyFutureSpawnerHandle, MutationConcurrencyPolicy, MutationError,
+    MutationHandle, MutationPolicy, MutationState,
 };
 use fret::query::{QueryError, QueryHandle, QueryKey, QueryPolicy, QueryState};
 use fret::style::{LayoutRefinement, Space};
 use fret_app::{CommandId, CommandMeta, DefaultKeybinding, KeyChord, PlatformFilter};
 use fret_core::{KeyCode, Modifiers, Px};
+use fret_executor::TokioSpawner;
 use fret_ui::element::AnyElement;
 use fret_ui_kit::declarative::ElementContextThemeExt as _;
 use fret_ui_shadcn::facade as shadcn;
@@ -99,15 +98,6 @@ mod act {
 #[derive(Debug, Clone)]
 struct TokioRuntimeGlobal {
     _rt: Arc<tokio::runtime::Runtime>,
-}
-
-#[derive(Clone)]
-struct TokioHandleSpawner(tokio::runtime::Handle);
-
-impl FutureSpawner for TokioHandleSpawner {
-    fn spawn_send(&self, fut: Pin<Box<dyn Future<Output = ()> + Send + 'static>>) {
-        let _ = self.0.spawn(fut);
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -1102,8 +1092,8 @@ fn install_tokio_spawner_and_history_db(app: &mut App) {
         .block_on(open_history_db_pool())
         .expect("failed to open api_workbench_lite history db");
     let rt = Arc::new(rt);
-    let spawner: FutureSpawnerHandle = Arc::new(TokioHandleSpawner(rt.handle().clone()));
-    app.set_global::<FutureSpawnerHandle>(spawner);
+    let spawner: LegacyFutureSpawnerHandle = Arc::new(TokioSpawner::new(rt.handle().clone()));
+    app.set_global::<LegacyFutureSpawnerHandle>(spawner);
     app.set_global::<TokioRuntimeGlobal>(TokioRuntimeGlobal { _rt: rt });
     app.set_global(HistoryDbGlobal {
         pool: Arc::new(pool),

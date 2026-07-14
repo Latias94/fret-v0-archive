@@ -96,6 +96,7 @@ EXPECTED_VNEXT_DOMAIN_OWNERS: dict[str, str] = {
     "patch-candidate-authenticity": "0337",
     "crate-topology": "0338",
     "render-host-boundary": "0338",
+    "query-resource-lifecycle": "0339",
 }
 
 EXPECTED_SUPERSESSION_EDGES: dict[str, tuple[str, ...]] = {
@@ -129,6 +130,7 @@ EXPECTED_SUPERSESSION_EDGES: dict[str, tuple[str, ...]] = {
         "0154",
         "0308",
     ),
+    "0339": ("0225",),
 }
 
 EXPECTED_AMENDMENT_EDGES: dict[str, tuple[str, ...]] = {
@@ -150,6 +152,7 @@ EXPECTED_AMENDMENT_EDGES: dict[str, tuple[str, ...]] = {
     ),
     "0337": (),
     "0338": ("0004", "0066", "0077", "0106", "0109", "0132", "0330"),
+    "0339": (),
 }
 
 

@@ -3,7 +3,7 @@
   "slug": "fret-vnext-architecture-refactor-v1",
   "title": "Fret vNext Architecture Refactor v1",
   "status": "active",
-  "updated": "2026-07-13",
+  "updated": "2026-07-14",
   "scope_kind": "execution",
   "problem": "Fret's proven GPU UI mechanisms are split across competing authoring, state, extension, host, and live-code doctrines; this lane converges them on the single vNext contract and removes the superseded generation without a compatibility product.",
   "authoritative_docs": [
@@ -29,12 +29,13 @@
     }
   ],
   "repro": {
-    "summary": "Re-run the completed synchronous Extension transaction and scoped Resource contract before building owner-bound Task and Subscription quiescence.",
+    "summary": "Re-run the completed owner-bound Task, Subscription, executor, and legacy-adapter lifecycle contract before removing legacy host-trait propagation in U7.",
     "commands": [
-      "cargo nextest run -p fret-runtime --no-fail-fast",
-      "cargo nextest run --release -p fret-runtime --no-fail-fast",
+      "cargo nextest run -p fret-runtime -p fret-executor -p fret-query -p fret-mutation --all-features --no-fail-fast",
+      "cargo nextest run --release -p fret-runtime -p fret-executor -p fret-query -p fret-mutation --all-features --no-fail-fast",
       "cargo test -p fret-runtime --doc",
-      "cargo clippy -p fret-runtime --all-targets -- -D warnings",
+      "cargo clippy --workspace --all-targets -- -D warnings",
+      "python3 tools/check_vnext_async_lifecycle.py",
       "python3 tools/check_layering.py",
       "python3 tools/check_surface_policy.py --compare-ref 357e06e29eed6ad78967e2c0973145e0e807ab7f"
     ]
@@ -57,8 +58,16 @@
       "command": "python3 tools/check_layering.py"
     },
     {
-      "name": "u5-extension-release",
-      "command": "cargo nextest run --release -p fret-runtime --no-fail-fast"
+      "name": "u6-async-debug",
+      "command": "cargo nextest run -p fret-runtime -p fret-executor -p fret-query -p fret-mutation --all-features --no-fail-fast"
+    },
+    {
+      "name": "u6-async-release",
+      "command": "cargo nextest run --release -p fret-runtime -p fret-executor -p fret-query -p fret-mutation --all-features --no-fail-fast"
+    },
+    {
+      "name": "vnext-async-lifecycle",
+      "command": "python3 tools/check_vnext_async_lifecycle.py"
     },
     {
       "name": "vnext-topology",
@@ -102,7 +111,21 @@
     "crates/fret-runtime/src/resource/mod.rs",
     "crates/fret-runtime/tests/resource_scopes.rs",
     "crates/fret-runtime/tests/resource_observation.rs",
-    "crates/fret-runtime/tests/resource_epoch_migration.rs"
+    "crates/fret-runtime/tests/resource_epoch_migration.rs",
+    "crates/fret-runtime/src/task.rs",
+    "crates/fret-runtime/src/subscription.rs",
+    "crates/fret-runtime/src/task_group.rs",
+    "crates/fret-runtime/src/platform_completion.rs",
+    "crates/fret-runtime/tests/task_lifecycle.rs",
+    "crates/fret-runtime/tests/subscription_lifecycle.rs",
+    "crates/fret-runtime/tests/stale_completion.rs",
+    "ecosystem/fret-executor/src/lib.rs",
+    "ecosystem/fret-executor/tests/quiescence.rs",
+    "ecosystem/fret-executor/tests/tokio_quiescence.rs",
+    "ecosystem/fret-query/src/lib.rs",
+    "ecosystem/fret-mutation/src/lib.rs",
+    "tools/vnext_async_lifecycle/",
+    "tools/test_check_vnext_async_lifecycle.py"
   ],
   "adr_refs": [
     "docs/adr/0334-public-authoring-and-element-lowering-v2.md",
@@ -110,6 +133,7 @@
     "docs/adr/0336-owned-runtime-code-and-code-free-retention.md",
     "docs/adr/0337-transactional-live-code-patching.md",
     "docs/adr/0338-vnext-crate-topology-and-host-boundaries.md",
+    "docs/adr/0339-query-resource-ownership-and-cache-lifecycles.md",
     "docs/adr/IMPLEMENTATION_ALIGNMENT.md"
   ],
   "continue_policy": {

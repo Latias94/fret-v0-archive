@@ -105,10 +105,6 @@ mod tests {
     use std::any::Any;
     #[cfg(feature = "state-mutation")]
     use std::cell::RefCell;
-    #[cfg(feature = "state-mutation")]
-    use std::future::Future;
-    #[cfg(feature = "state-mutation")]
-    use std::pin::Pin;
     use std::sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -233,7 +229,7 @@ mod tests {
     struct TestDispatcher;
 
     #[cfg(feature = "state-mutation")]
-    impl Dispatcher for TestDispatcher {
+    unsafe impl Dispatcher for TestDispatcher {
         fn dispatch_on_main_thread(&self, runnable: Runnable) {
             runnable();
         }
@@ -258,21 +254,36 @@ mod tests {
     struct ReadyOnlySpawner;
 
     #[cfg(feature = "state-mutation")]
-    impl fret_mutation::FutureSpawner for ReadyOnlySpawner {
-        fn spawn_send(&self, mut fut: Pin<Box<dyn Future<Output = ()> + Send + 'static>>) {
+    impl fret_mutation::LegacyFutureSpawner for ReadyOnlySpawner {
+        fn spawn_send(
+            &self,
+            mut fut: fret_mutation::LegacySendFutureDriver,
+        ) -> Result<(), fret_mutation::FutureSpawnRejected<fret_mutation::LegacySendFutureDriver>>
+        {
             let mut cx = Context::from_waker(Waker::noop());
             match fut.as_mut().poll(&mut cx) {
                 Poll::Ready(()) => {}
                 Poll::Pending => panic!("test mutation future should complete immediately"),
             }
+            Ok(())
         }
 
-        fn spawn_local(&self, mut fut: Pin<Box<dyn Future<Output = ()> + 'static>>) -> bool {
+        fn spawn_local(
+            &self,
+            mut fut: fret_mutation::LegacyLocalFutureDriver,
+        ) -> Result<(), fret_mutation::FutureSpawnRejected<fret_mutation::LegacyLocalFutureDriver>>
+        {
             let mut cx = Context::from_waker(Waker::noop());
             match fut.as_mut().poll(&mut cx) {
-                Poll::Ready(()) => true,
+                Poll::Ready(()) => Ok(()),
                 Poll::Pending => panic!("test mutation future should complete immediately"),
             }
+        }
+
+        fn begin_close(
+            &self,
+        ) -> Result<fret_mutation::FutureDrain, fret_mutation::FutureDrainClaimed> {
+            Ok(Box::pin(std::future::ready(Ok(()))))
         }
     }
 
@@ -1590,8 +1601,8 @@ mod tests {
         ui.set_window(window);
         let dispatcher: DispatcherHandle = Arc::new(TestDispatcher);
         app.set_global::<DispatcherHandle>(dispatcher);
-        let spawner: fret_mutation::FutureSpawnerHandle = Arc::new(ReadyOnlySpawner);
-        app.set_global::<fret_mutation::FutureSpawnerHandle>(spawner);
+        let spawner: fret_mutation::LegacyFutureSpawnerHandle = Arc::new(ReadyOnlySpawner);
+        app.set_global::<fret_mutation::LegacyFutureSpawnerHandle>(spawner);
 
         let mut services = FakeUiServices;
         let mut st = AppUiRenderRootState::default();
@@ -1747,8 +1758,8 @@ mod tests {
         ui.set_window(window);
         let dispatcher: DispatcherHandle = Arc::new(TestDispatcher);
         app.set_global::<DispatcherHandle>(dispatcher);
-        let spawner: fret_mutation::FutureSpawnerHandle = Arc::new(ReadyOnlySpawner);
-        app.set_global::<fret_mutation::FutureSpawnerHandle>(spawner);
+        let spawner: fret_mutation::LegacyFutureSpawnerHandle = Arc::new(ReadyOnlySpawner);
+        app.set_global::<fret_mutation::LegacyFutureSpawnerHandle>(spawner);
 
         let mut services = FakeUiServices;
         let mut st = AppUiRenderRootState::default();
@@ -1877,8 +1888,8 @@ mod tests {
         ui.set_window(window);
         let dispatcher: DispatcherHandle = Arc::new(TestDispatcher);
         app.set_global::<DispatcherHandle>(dispatcher);
-        let spawner: fret_mutation::FutureSpawnerHandle = Arc::new(ReadyOnlySpawner);
-        app.set_global::<fret_mutation::FutureSpawnerHandle>(spawner);
+        let spawner: fret_mutation::LegacyFutureSpawnerHandle = Arc::new(ReadyOnlySpawner);
+        app.set_global::<fret_mutation::LegacyFutureSpawnerHandle>(spawner);
 
         let mut services = FakeUiServices;
         let mut st = AppUiRenderRootState::default();

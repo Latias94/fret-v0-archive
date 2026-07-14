@@ -571,8 +571,6 @@ pub fn render<H: UiHost + 'static>(
     window: AppWindowId,
     bounds: Rect,
 ) {
-    super::toast::drain_toast_async_queue(app);
-
     let frame_id = app.frame_id();
     let dock_drag_affects_window = app.any_drag_session(|d| {
         d.kind == DRAG_KIND_DOCK_PANEL && (d.source_window == window || d.current_window == window)

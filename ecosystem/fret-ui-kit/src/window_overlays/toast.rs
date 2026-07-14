@@ -1,12 +1,10 @@
 use fret_core::time::{Duration, Instant};
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::Mutex;
 
 use fret_core::{AppWindowId, Point, Px, TimerToken};
 use fret_runtime::{CommandId, Effect, Model};
 use fret_ui::UiHost;
-use fret_ui::action::UiActionHostAdapter;
 use fret_ui::elements::GlobalElementId;
 
 use super::requests::ToastIconOverride;
@@ -1542,80 +1540,6 @@ pub fn dismiss_all_toasts_action(
         }
     }
     dismissed
-}
-
-#[derive(Default)]
-struct ToastAsyncQueue {
-    inner: Arc<Mutex<Vec<ToastAsyncMsg>>>,
-}
-
-/// Thread-safe handle for scheduling toast upserts/dismissals from background work.
-///
-/// Messages are applied on the UI thread during the window overlays render pass.
-#[derive(Clone, Debug)]
-pub struct ToastAsyncQueueHandle {
-    inner: Arc<Mutex<Vec<ToastAsyncMsg>>>,
-}
-
-#[derive(Clone, Debug)]
-#[allow(clippy::large_enum_variant)]
-pub enum ToastAsyncMsg {
-    Upsert {
-        window: AppWindowId,
-        request: ToastRequest,
-    },
-    Dismiss {
-        window: AppWindowId,
-        id: ToastId,
-    },
-}
-
-impl ToastAsyncQueueHandle {
-    pub fn push(&self, msg: ToastAsyncMsg) {
-        let mut lock = self.inner.lock().unwrap_or_else(|p| p.into_inner());
-        lock.push(msg);
-    }
-
-    pub fn upsert(&self, window: AppWindowId, request: ToastRequest) {
-        self.push(ToastAsyncMsg::Upsert { window, request });
-    }
-
-    pub fn dismiss(&self, window: AppWindowId, id: ToastId) {
-        self.push(ToastAsyncMsg::Dismiss { window, id });
-    }
-}
-
-pub fn toast_async_queue<H: UiHost>(app: &mut H) -> ToastAsyncQueueHandle {
-    app.with_global_mut_untracked(ToastAsyncQueue::default, |queue, _app| {
-        ToastAsyncQueueHandle {
-            inner: queue.inner.clone(),
-        }
-    })
-}
-
-pub(super) fn drain_toast_async_queue<H: UiHost>(app: &mut H) {
-    let msgs = app.with_global_mut_untracked(ToastAsyncQueue::default, |queue, _app| {
-        let mut lock = queue.inner.lock().unwrap_or_else(|p| p.into_inner());
-        std::mem::take(&mut *lock)
-    });
-
-    if msgs.is_empty() {
-        return;
-    }
-
-    let store = toast_store(app);
-    let mut host = UiActionHostAdapter { app };
-
-    for msg in msgs {
-        match msg {
-            ToastAsyncMsg::Upsert { window, request } => {
-                let _ = toast_action(&mut host, store.clone(), window, request);
-            }
-            ToastAsyncMsg::Dismiss { window, id } => {
-                let _ = dismiss_toast_action(&mut host, store.clone(), window, id);
-            }
-        }
-    }
 }
 
 #[cfg(test)]

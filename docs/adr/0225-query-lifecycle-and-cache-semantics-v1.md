@@ -1,6 +1,20 @@
 # ADR 0225: Query Lifecycle and Cache Semantics (v1)
 
-Status: Proposed
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "status": "superseded",
+  "superseded_by": [
+    "0339"
+  ]
+}
+-->
+
+Status: Superseded by ADR 0339
+
+This document is historical evidence for the pre-vNext Model/global/frame-based Query lifecycle.
+Do not extend it. ADR 0339 owns the scoped Resource, Entity observer, owner-bound Task, and cache
+lifecycle contract.
 
 ## Context
 
@@ -153,4 +167,3 @@ If an app needs periodic refresh, it should model it explicitly:
 - Add tests to prevent “stale_time implies polling” regressions.
 - Update demos and docs that currently set `stale_time` intending “freshness” semantics.
 - Track follow-ups in `docs/workstreams/query-lifecycle-v1/query-lifecycle-v1-todo.md`.
-

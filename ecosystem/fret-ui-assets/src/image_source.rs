@@ -1340,7 +1340,7 @@ mod tests {
         }
     }
 
-    impl Dispatcher for QueuedDispatcher {
+    unsafe impl Dispatcher for QueuedDispatcher {
         fn dispatch_on_main_thread(&self, _task: Runnable) {}
 
         fn dispatch_background(&self, task: Runnable, _priority: DispatchPriority) {

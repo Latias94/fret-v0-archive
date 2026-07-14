@@ -368,3 +368,107 @@ fn owner_close_continues_dropping_handlers_after_the_first_panic() {
     assert_eq!(app.owner_state(owner).unwrap(), OwnerState::Poisoned);
     assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 1);
 }
+
+#[test]
+fn owner_reaper_preserves_later_closes_when_an_earlier_entity_drop_panics() {
+    struct DropProbe {
+        drops: Rc<Cell<u32>>,
+        panic: bool,
+    }
+
+    impl Drop for DropProbe {
+        fn drop(&mut self) {
+            self.drops.set(self.drops.get() + 1);
+            if self.panic {
+                panic!("intentional owner reaper drop panic");
+            }
+        }
+    }
+
+    let mut app = Application::new();
+    let first_drops = Rc::new(Cell::new(0));
+    let second_drops = Rc::new(Cell::new(0));
+    let first = app
+        .new_entity(DropProbe {
+            drops: first_drops.clone(),
+            panic: true,
+        })
+        .unwrap();
+    let second = app
+        .new_entity(DropProbe {
+            drops: second_drops.clone(),
+            panic: false,
+        })
+        .unwrap();
+    let first_origin = app.entity_origin(first.id()).unwrap();
+    let second_origin = app.entity_origin(second.id()).unwrap();
+    let first_frame = app
+        .begin_frame(first_origin, "first close blocker")
+        .unwrap();
+    let second_frame = app
+        .begin_frame(second_origin, "second close blocker")
+        .unwrap();
+
+    drop(first);
+    drop(second);
+    let panic = catch_unwind(AssertUnwindSafe(|| drop(first_frame)));
+
+    assert!(panic.is_err());
+    assert_eq!(first_drops.get(), 1);
+    let premature_second_drop = second_drops.get();
+    if premature_second_drop != 0 {
+        std::mem::forget(second_frame);
+        std::mem::forget(app);
+        panic!("unprocessed owner close was dropped before panic resumed: {premature_second_drop}");
+    }
+
+    assert_eq!(
+        app.owner_state(second_origin.owner()).unwrap(),
+        OwnerState::Closing
+    );
+    drop(second_frame);
+    app.poll_async_work();
+    assert_eq!(second_drops.get(), 1);
+    assert!(matches!(
+        app.owner_state(second_origin.owner()),
+        Err(OwnerError::Stale { .. })
+    ));
+}
+
+#[test]
+fn owner_reaper_runs_to_a_fixed_point_after_entity_drop_reentry() {
+    struct DropChild(Option<Entity<DropProbe>>);
+
+    struct DropProbe(Rc<Cell<u32>>);
+
+    impl Drop for DropProbe {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    impl Drop for DropChild {
+        fn drop(&mut self) {
+            drop(self.0.take());
+        }
+    }
+
+    let mut app = Application::new();
+    let child_drops = Rc::new(Cell::new(0));
+    let child = app.new_entity(DropProbe(child_drops.clone())).unwrap();
+    let child_owner = app.entity_origin(child.id()).unwrap().owner();
+    let parent = app.new_entity(DropChild(Some(child))).unwrap();
+
+    drop(parent);
+    let drops_before_another_runtime_turn = child_drops.get();
+    app.poll_async_work();
+
+    assert_eq!(
+        drops_before_another_runtime_turn, 1,
+        "a reentrant close request must be processed by the outer reaper turn"
+    );
+    assert!(matches!(
+        app.owner_state(child_owner),
+        Err(OwnerError::Stale { .. })
+    ));
+}

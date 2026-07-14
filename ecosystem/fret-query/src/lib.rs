@@ -27,7 +27,9 @@ use std::fmt;
 use std::future::Future;
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
-use std::panic::{AssertUnwindSafe, Location, catch_unwind, resume_unwind};
+#[cfg(debug_assertions)]
+use std::panic::Location;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -39,7 +41,11 @@ pub use fret_executor::TokioSpawner;
 #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
 pub use fret_executor::WasmSpawner;
 use fret_executor::{BackgroundTask, Executors, Inbox, InboxDrainer};
-pub use fret_executor::{CancellationToken, FutureSpawner, FutureSpawnerHandle};
+pub use fret_executor::{
+    CancellationToken, FutureDrain, FutureDrainClaimed, FutureDriverFailure,
+    FutureSpawnRejectReason, FutureSpawnRejected, LegacyFutureSpawner, LegacyFutureSpawnerHandle,
+    LegacyLocalFutureDriver, LegacySendFutureDriver,
+};
 use fret_runtime::{DispatcherHandle, InboxDrainHost, InboxDrainRegistry, Model, ModelId, UiHost};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -539,7 +545,14 @@ type ApplyRetryFn = fn(&mut dyn Any, QueryRetryState);
 struct QueryRuntimeRetry {
     failures: u32,
     next_retry_at: Option<Instant>,
-    scheduled_wake: Option<CancellationToken>,
+    generation: u64,
+    scheduled_wake: Option<ScheduledRetryWake>,
+}
+
+#[derive(Debug)]
+struct ScheduledRetryWake {
+    generation: u64,
+    task: BackgroundTask,
 }
 
 #[derive(Debug)]
@@ -568,11 +581,32 @@ struct QueryRuntimeEntry {
 #[derive(Debug)]
 struct Inflight {
     id: u64,
-    // Kept for cancellation-on-drop and future diagnostics.
-    #[allow(dead_code)]
-    started_at: Instant,
-    #[allow(dead_code)]
-    task: BackgroundTask,
+    task: Option<BackgroundTask>,
+}
+
+impl QueryRuntimeEntry {
+    fn take_inflight(&mut self) -> Option<BackgroundTask> {
+        self.inflight.take().and_then(|inflight| inflight.task)
+    }
+
+    fn take_retry_wake(&mut self) -> Option<BackgroundTask> {
+        self.retry
+            .scheduled_wake
+            .take()
+            .map(|scheduled| scheduled.task)
+    }
+
+    fn invalidate_retry_wake(&mut self) -> Option<BackgroundTask> {
+        self.retry.generation = self.retry.generation.wrapping_add(1);
+        self.take_retry_wake()
+    }
+
+    fn take_all_tasks(&mut self) -> Vec<BackgroundTask> {
+        self.take_inflight()
+            .into_iter()
+            .chain(self.invalidate_retry_wake())
+            .collect()
+    }
 }
 
 struct QueryRuntime {
@@ -581,6 +615,7 @@ struct QueryRuntime {
     registered: AtomicBool,
     next_inflight_id: AtomicU64,
     entries: Mutex<HashMap<QueryKeyId, QueryRuntimeEntry>>,
+    retired_tasks: Mutex<Vec<BackgroundTask>>,
 }
 
 impl QueryRuntime {
@@ -591,6 +626,7 @@ impl QueryRuntime {
             registered: AtomicBool::new(false),
             next_inflight_id: AtomicU64::new(1),
             entries: Mutex::new(HashMap::new()),
+            retired_tasks: Mutex::new(Vec::new()),
         }
     }
 
@@ -598,42 +634,190 @@ impl QueryRuntime {
         self.next_inflight_id.fetch_add(1, Ordering::Relaxed)
     }
 
-    fn apply_inbox_msg(&self, host: &mut dyn InboxDrainHost, msg: QueryInboxMsg) {
-        let window = msg.window;
-        let key = msg.key;
-        let model_id = msg.model_id;
+    fn reap_retired_tasks(&self) {
+        let terminal = {
+            let mut tasks = self
+                .retired_tasks
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            tasks
+                .extract_if(.., |task| task.is_finished())
+                .collect::<Vec<_>>()
+        };
+        drop(terminal);
+    }
 
-        let Some(apply_msg) = msg.apply else {
-            if let Some(window) = window {
-                let exists = {
-                    let entries = self.entries.lock().unwrap_or_else(|p| p.into_inner());
-                    entries
-                        .get(&key)
-                        .is_some_and(|entry| entry.model_id == model_id)
-                };
-                if exists {
+    fn retire_tasks(&self, tasks: impl IntoIterator<Item = BackgroundTask>, cancel: bool) {
+        let mut pending = Vec::new();
+        for task in tasks {
+            if cancel {
+                task.cancel();
+            }
+            if !task.is_finished() {
+                pending.push(task);
+            }
+        }
+        if pending.is_empty() {
+            return;
+        }
+        let mut retired = self
+            .retired_tasks
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        retired.extend(pending);
+    }
+
+    fn reserve_inflight(&self, key: QueryKeyId, policy: &QueryPolicy, id: u64) -> bool {
+        self.reap_retired_tasks();
+        let (previous, retry_wake, reserved) = {
+            let mut entries = self
+                .entries
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(entry) = entries.get_mut(&key) {
+                entry.retry.next_retry_at = None;
+                let retry_wake = entry.invalidate_retry_wake();
+                let had_previous = entry.inflight.is_some();
+                let previous = entry.take_inflight();
+                if had_previous && policy.cancel_mode == QueryCancelMode::CancelInFlight {
+                    tracing::debug!(
+                        target: "fret_query::diag",
+                        namespace = entry.namespace,
+                        hash = entry.hash,
+                        debug_label = entry.debug_label,
+                        type_name = entry.type_name,
+                        model_id = ?entry.model_id,
+                        cancel_mode = ?policy.cancel_mode,
+                        "query inflight cancelled by new fetch"
+                    );
+                }
+
+                entry.stale = false;
+                entry.status = QueryStatus::Loading;
+                entry.inflight = Some(Inflight { id, task: None });
+
+                tracing::debug!(
+                    target: "fret_query::diag",
+                    namespace = entry.namespace,
+                    hash = entry.hash,
+                    debug_label = entry.debug_label,
+                    type_name = entry.type_name,
+                    model_id = ?entry.model_id,
+                    inflight_id = id,
+                    "query fetch started"
+                );
+                (previous, retry_wake, true)
+            } else {
+                (None, None, false)
+            }
+        };
+        self.retire_tasks(retry_wake, true);
+        self.retire_tasks(
+            previous,
+            policy.cancel_mode == QueryCancelMode::CancelInFlight,
+        );
+        reserved
+    }
+
+    fn attach_inflight(&self, key: QueryKeyId, id: u64, task: BackgroundTask) -> bool {
+        let mut task = Some(task);
+        let attached = {
+            let mut entries = self
+                .entries
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            match entries
+                .get_mut(&key)
+                .and_then(|entry| entry.inflight.as_mut())
+                .filter(|inflight| inflight.id == id)
+            {
+                Some(inflight) if inflight.task.is_none() => {
+                    inflight.task = task.take();
+                    true
+                }
+                Some(_) | None => false,
+            }
+        };
+        if !attached {
+            self.retire_tasks(task, true);
+        }
+        attached
+    }
+
+    fn abandon_inflight(&self, key: QueryKeyId, id: u64) {
+        let task = {
+            let mut entries = self
+                .entries
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(entry) = entries.get_mut(&key) else {
+                return;
+            };
+            if entry
+                .inflight
+                .as_ref()
+                .is_none_or(|inflight| inflight.id != id)
+            {
+                return;
+            }
+            entry.take_inflight()
+        };
+        self.retire_tasks(task, true);
+    }
+
+    fn apply_inbox_msg(&self, host: &mut dyn InboxDrainHost, msg: QueryInboxMsg) {
+        self.reap_retired_tasks();
+        let QueryInboxMsg {
+            window,
+            key,
+            model_id,
+            event,
+        } = msg;
+
+        let apply_msg = match event {
+            QueryInboxEvent::RetryWake { generation } => {
+                let retry_generation = Some(generation);
+                if let Some(window) = window {
+                    let retired = {
+                        let mut entries = self.entries.lock().unwrap_or_else(|p| p.into_inner());
+                        let Some(entry) = entries.get_mut(&key) else {
+                            return;
+                        };
+                        if entry.model_id != model_id || entry.retry.generation != generation {
+                            return;
+                        }
+                        let matches = entry
+                            .retry
+                            .scheduled_wake
+                            .as_ref()
+                            .is_some_and(|scheduled| scheduled.generation == generation);
+                        if !matches {
+                            return;
+                        }
+                        entry.take_retry_wake()
+                    };
+                    self.retire_tasks(retired, false);
                     tracing::debug!(
                         target: "fret_query::diag",
                         namespace = key.namespace,
                         hash = key.hash,
                         model_id = ?model_id,
+                        retry_generation,
                         "query retry wake triggered redraw"
                     );
                     host.request_redraw(window);
                 }
+                return;
             }
-            return;
+            QueryInboxEvent::Completion(apply_msg) => apply_msg,
         };
 
-        let Some(inflight_id) = msg.inflight_id else {
-            return;
-        };
-
+        let inflight_id = apply_msg.inflight_id;
         let finished_at = apply_msg.finished_at;
         let duration = apply_msg.duration;
         let outcome_err = apply_msg.result.as_ref().err().cloned();
 
-        let (apply, apply_retry, namespace, hash, debug_label, type_name) = {
+        let (apply, apply_retry, namespace, hash, debug_label, type_name, retired_inflight) = {
             let mut entries = self.entries.lock().unwrap_or_else(|p| p.into_inner());
             let Some(entry) = entries.get_mut(&key) else {
                 tracing::debug!(
@@ -664,11 +848,15 @@ impl QueryRuntime {
             }
 
             // Clear inflight tracking so follow-up calls can refetch if needed.
-            if let Some(inflight) = entry.inflight.as_ref()
-                && inflight.id == inflight_id
+            let retired_inflight = if entry
+                .inflight
+                .as_ref()
+                .is_some_and(|inflight| inflight.id == inflight_id)
             {
-                entry.inflight = None;
-            }
+                entry.take_inflight()
+            } else {
+                None
+            };
 
             (
                 entry.apply,
@@ -677,8 +865,10 @@ impl QueryRuntime {
                 entry.hash,
                 entry.debug_label,
                 entry.type_name,
+                retired_inflight,
             )
         };
+        self.retire_tasks(retired_inflight, false);
 
         let applied = host
             .models_mut()
@@ -699,7 +889,7 @@ impl QueryRuntime {
             return;
         }
 
-        let (retry_state, retry_delay) = {
+        let (retry_state, retry_delay, retired_retry, retry_schedule) = {
             let mut entries = self.entries.lock().unwrap_or_else(|p| p.into_inner());
             let Some(entry) = entries.get_mut(&key) else {
                 return;
@@ -713,6 +903,8 @@ impl QueryRuntime {
 
             entry.updated_at = Some(finished_at);
             entry.last_duration = Some(duration);
+            let retired_retry = entry.invalidate_retry_wake();
+            let mut retry_schedule = None;
 
             match outcome_err.as_ref() {
                 None => {
@@ -721,9 +913,6 @@ impl QueryRuntime {
                     entry.last_error_message = None;
                     entry.retry.failures = 0;
                     entry.retry.next_retry_at = None;
-                    if let Some(token) = entry.retry.scheduled_wake.take() {
-                        token.cancel();
-                    }
                 }
                 Some(err) => {
                     entry.status = QueryStatus::Error;
@@ -735,42 +924,8 @@ impl QueryRuntime {
                     retry_delay = delay;
 
                     entry.retry.next_retry_at = delay.map(|d| Instant::now() + d);
-
-                    if let Some(token) = entry.retry.scheduled_wake.take() {
-                        token.cancel();
-                    }
-
                     if let (Some(delay), Some(window)) = (delay, window) {
-                        let sender = self.inbox.sender();
-                        let wake_msg = QueryInboxMsg {
-                            window: Some(window),
-                            key,
-                            model_id,
-                            inflight_id: None,
-                            apply: None,
-                        };
-                        let task = self.exec.spawn_after(delay, move |token| {
-                            if token.is_cancelled() {
-                                return;
-                            }
-                            let _ = sender.send(wake_msg);
-                        });
-                        let token = task.token();
-                        task.detach();
-                        entry.retry.scheduled_wake = Some(token);
-
-                        tracing::debug!(
-                            target: "fret_query::diag",
-                            namespace = entry.namespace,
-                            hash = entry.hash,
-                            debug_label = entry.debug_label,
-                            type_name = entry.type_name,
-                            model_id = ?entry.model_id,
-                            failures,
-                            max_retries,
-                            delay_ms = delay.as_millis() as u64,
-                            "query retry scheduled"
-                        );
+                        retry_schedule = Some((delay, window, entry.retry.generation, failures));
                     }
                 }
             }
@@ -782,8 +937,55 @@ impl QueryRuntime {
                     next_retry_at: entry.retry.next_retry_at,
                 },
                 retry_delay,
+                retired_retry,
+                retry_schedule,
             )
         };
+        self.retire_tasks(retired_retry, true);
+
+        if let Some((delay, window, generation, failures)) = retry_schedule {
+            let sender = self.inbox.sender();
+            let wake_msg = QueryInboxMsg {
+                window: Some(window),
+                key,
+                model_id,
+                event: QueryInboxEvent::RetryWake { generation },
+            };
+            let task = self.exec.spawn_after(delay, move |token| {
+                if token.is_cancelled() {
+                    return;
+                }
+                let _ = sender.send(wake_msg);
+            });
+            let mut task = Some(task);
+            {
+                let mut entries = self.entries.lock().unwrap_or_else(|p| p.into_inner());
+                if let Some(entry) = entries.get_mut(&key)
+                    && entry.model_id == model_id
+                    && entry.retry.generation == generation
+                    && entry.retry.scheduled_wake.is_none()
+                {
+                    entry.retry.scheduled_wake = Some(ScheduledRetryWake {
+                        generation,
+                        task: task.take().expect("a retry task is installed at most once"),
+                    });
+                    tracing::debug!(
+                        target: "fret_query::diag",
+                        namespace = entry.namespace,
+                        hash = entry.hash,
+                        debug_label = entry.debug_label,
+                        type_name = entry.type_name,
+                        model_id = ?entry.model_id,
+                        failures,
+                        max_retries = retry_state.max_retries,
+                        delay_ms = delay.as_millis() as u64,
+                        retry_generation = generation,
+                        "query retry scheduled"
+                    );
+                }
+            }
+            self.retire_tasks(task, true);
+        }
 
         let _ = host
             .models_mut()
@@ -846,8 +1048,75 @@ struct QueryInboxMsg {
     window: Option<AppWindowId>,
     key: QueryKeyId,
     model_id: ModelId,
-    inflight_id: Option<u64>,
-    apply: Option<QueryApplyMsg>,
+    event: QueryInboxEvent,
+}
+
+#[derive(Debug)]
+enum QueryInboxEvent {
+    Completion(QueryApplyMsg),
+    RetryWake { generation: u64 },
+}
+
+impl QueryInboxMsg {
+    fn completion(
+        window: AppWindowId,
+        key: QueryKeyId,
+        model_id: ModelId,
+        inflight_id: u64,
+        started_at: Instant,
+        result: Result<Box<dyn Any + Send>, QueryError>,
+    ) -> Self {
+        let finished_at = Instant::now();
+        Self {
+            window: Some(window),
+            key,
+            model_id,
+            event: QueryInboxEvent::Completion(QueryApplyMsg {
+                inflight_id,
+                finished_at,
+                duration: finished_at.duration_since(started_at),
+                result,
+            }),
+        }
+    }
+
+    fn terminal_error(
+        window: AppWindowId,
+        key: QueryKeyId,
+        model_id: ModelId,
+        inflight_id: u64,
+        started_at: Instant,
+        error: QueryError,
+    ) -> Self {
+        Self::completion(window, key, model_id, inflight_id, started_at, Err(error))
+    }
+}
+
+struct FetchStartFailure {
+    error: QueryError,
+    at: Instant,
+}
+
+impl FetchStartFailure {
+    fn apply<T>(self, state: &mut QueryState<T>) {
+        state.status = QueryStatus::Error;
+        state.error = Some(self.error);
+        state.inflight = None;
+        state.updated_at = Some(self.at);
+        state.last_duration = None;
+        state.retry.next_retry_at = None;
+    }
+}
+
+fn mark_query_loading<T>(state: &mut QueryState<T>, inflight_id: u64, policy: &QueryPolicy) {
+    state.status = QueryStatus::Loading;
+    state.inflight = Some(inflight_id);
+    state.error = None;
+    state.retry.max_retries = policy.retry.max_retries();
+    state.retry.next_retry_at = None;
+    if !policy.keep_previous_data_while_loading {
+        state.data = None;
+    }
 }
 
 pub struct QueryClient {
@@ -875,6 +1144,69 @@ impl QueryClient {
         app.with_global_mut_untracked(InboxDrainRegistry::default, |registry, _app| {
             registry.register(Arc::new(query_inbox_drainer(runtime)));
         });
+    }
+
+    fn fail_fetch_to_start<T>(
+        &self,
+        key: QueryKey<T>,
+        policy: &QueryPolicy,
+        inflight_id: Option<u64>,
+        now: Instant,
+        error: QueryError,
+    ) -> Option<FetchStartFailure>
+    where
+        T: Any + Send + Sync + 'static,
+    {
+        self.runtime.reap_retired_tasks();
+        let (inflight, retry_wake) = {
+            let mut entries = self
+                .runtime
+                .entries
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let entry = entries.get_mut(&key.id())?;
+            if inflight_id.is_some_and(|id| {
+                entry
+                    .inflight
+                    .as_ref()
+                    .is_none_or(|inflight| inflight.id != id)
+            }) {
+                return None;
+            }
+            entry.stale = false;
+            entry.status = QueryStatus::Error;
+            entry.updated_at = Some(now);
+            entry.last_duration = None;
+            entry.last_error_kind = Some(error.kind());
+            entry.last_error_message = Some(error.message().clone());
+            entry.retry.next_retry_at = None;
+            (entry.take_inflight(), entry.invalidate_retry_wake())
+        };
+        self.runtime.retire_tasks(retry_wake, true);
+        self.runtime.retire_tasks(
+            inflight,
+            policy.cancel_mode == QueryCancelMode::CancelInFlight,
+        );
+
+        Some(FetchStartFailure { error, at: now })
+    }
+
+    fn prepare_fetch(
+        &self,
+        key: QueryKeyId,
+        policy: &QueryPolicy,
+        inflight_id: u64,
+        update_model: impl FnOnce() -> bool,
+    ) -> bool {
+        if !self.runtime.reserve_inflight(key, policy, inflight_id) {
+            return false;
+        }
+
+        let updated = update_model();
+        if !updated {
+            self.runtime.abandon_inflight(key, inflight_id);
+        }
+        updated
     }
 
     pub fn use_query<H, T>(
@@ -918,7 +1250,7 @@ impl QueryClient {
 
     /// Use a query whose fetch function is an async future.
     ///
-    /// This requires installing a `FutureSpawnerHandle` as a global (e.g. a tokio-backed spawner),
+    /// This requires installing a `LegacyFutureSpawnerHandle` as a global (e.g. a tokio-backed spawner),
     /// so `fret-query` can integrate with any async runtime without forcing one in the kernel.
     pub fn use_query_async<H, T, Fut>(
         &mut self,
@@ -954,7 +1286,7 @@ impl QueryClient {
 
         let should_fetch = self.should_fetch(app, &model, key_id, now, remounted);
         if should_fetch {
-            let spawner = app.global::<FutureSpawnerHandle>().cloned();
+            let spawner = app.global::<LegacyFutureSpawnerHandle>().cloned();
             if let Some(spawner) = spawner {
                 self.start_fetch_async(
                     app,
@@ -967,12 +1299,20 @@ impl QueryClient {
                     now,
                 );
             } else {
-                let _ = app.models_mut().update(&model, |st| {
-                    st.status = QueryStatus::Error;
-                    st.error = Some(QueryError::permanent(
-                        "missing FutureSpawnerHandle global (install an async spawner to use use_query_async)",
-                    ));
-                });
+                let failure = self.fail_fetch_to_start(
+                    key,
+                    &policy,
+                    None,
+                    now,
+                    QueryError::permanent(
+                        "missing LegacyFutureSpawnerHandle global (install an async spawner to use use_query_async)",
+                    ),
+                );
+                if let Some(failure) = failure {
+                    let _ = app
+                        .models_mut()
+                        .update(&model, |state| failure.apply(state));
+                }
             }
         }
 
@@ -1014,7 +1354,7 @@ impl QueryClient {
 
         let should_fetch = self.should_fetch(app, &model, key_id, now, remounted);
         if should_fetch {
-            let spawner = app.global::<FutureSpawnerHandle>().cloned();
+            let spawner = app.global::<LegacyFutureSpawnerHandle>().cloned();
             if let Some(spawner) = spawner {
                 self.start_fetch_async_local(
                     app,
@@ -1027,12 +1367,20 @@ impl QueryClient {
                     now,
                 );
             } else {
-                let _ = app.models_mut().update(&model, |st| {
-                    st.status = QueryStatus::Error;
-                    st.error = Some(QueryError::permanent(
-                        "missing FutureSpawnerHandle global (install an async spawner to use use_query_async_local)",
-                    ));
-                });
+                let failure = self.fail_fetch_to_start(
+                    key,
+                    &policy,
+                    None,
+                    now,
+                    QueryError::permanent(
+                        "missing LegacyFutureSpawnerHandle global (install an async spawner to use use_query_async_local)",
+                    ),
+                );
+                if let Some(failure) = failure {
+                    let _ = app
+                        .models_mut()
+                        .update(&model, |state| failure.apply(state));
+                }
             }
         }
 
@@ -1160,8 +1508,23 @@ impl QueryClient {
         T: Any + Send + Sync + 'static,
     {
         let key_id = key.id();
+        self.runtime.reap_retired_tasks();
+        let model = self
+            .handles
+            .get(&key_id)
+            .and_then(|any| any.downcast_ref::<Model<QueryState<T>>>().cloned());
+        let new_status = model
+            .as_ref()
+            .and_then(|model| model.read_ref(app, |state| state.data.is_some()).ok())
+            .map_or(QueryStatus::Idle, |has_data| {
+                if has_data {
+                    QueryStatus::Success
+                } else {
+                    QueryStatus::Idle
+                }
+            });
 
-        let (namespace, hash, debug_label, type_name, model_id, new_status, had_inflight) = {
+        let (namespace, hash, debug_label, type_name, model_id, inflight, retry_wake) = {
             let mut entries = self
                 .runtime
                 .entries
@@ -1170,31 +1533,9 @@ impl QueryClient {
             let Some(entry) = entries.get_mut(&key_id) else {
                 return;
             };
-
-            let had_inflight = entry.inflight.is_some();
-            entry.inflight = None;
+            let inflight = entry.take_inflight();
             entry.retry.next_retry_at = None;
-            if let Some(token) = entry.retry.scheduled_wake.take() {
-                token.cancel();
-            }
-
-            let model = self
-                .handles
-                .get(&key_id)
-                .and_then(|any| any.downcast_ref::<Model<QueryState<T>>>().cloned());
-
-            let (new_status, had_inflight) = if let Some(model) = model {
-                let state = model.read_ref(app, |s| (*s).clone()).ok();
-                let state = state.unwrap_or_else(QueryState::<T>::default);
-                let new_status = if state.data.is_some() {
-                    QueryStatus::Success
-                } else {
-                    QueryStatus::Idle
-                };
-                (new_status, had_inflight)
-            } else {
-                (QueryStatus::Idle, had_inflight)
-            };
+            let retry_wake = entry.invalidate_retry_wake();
 
             if entry.status == QueryStatus::Loading {
                 entry.status = new_status;
@@ -1206,15 +1547,14 @@ impl QueryClient {
                 entry.debug_label,
                 entry.type_name,
                 entry.model_id,
-                new_status,
-                had_inflight,
+                inflight,
+                retry_wake,
             )
         };
+        let had_inflight = inflight.is_some();
+        self.runtime.retire_tasks(inflight, true);
+        self.runtime.retire_tasks(retry_wake, true);
 
-        let model = self
-            .handles
-            .get(&key_id)
-            .and_then(|any| any.downcast_ref::<Model<QueryState<T>>>().cloned());
         if let Some(model) = model {
             let _ = app.models_mut().update(&model, |st| {
                 let was_loading = st.status == QueryStatus::Loading;
@@ -1245,64 +1585,74 @@ impl QueryClient {
         T: Any + Send + Sync + 'static,
     {
         let key_id = key.id();
-        let mut entries = self
-            .runtime
-            .entries
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        let Some(entry) = entries.get_mut(&key_id) else {
-            return;
-        };
-        let had_inflight = entry.inflight.is_some();
-        entry.stale = true;
-        entry.retry.next_retry_at = None;
-        if let Some(token) = entry.retry.scheduled_wake.take() {
-            token.cancel();
-        }
-        if entry.policy.cancel_mode == QueryCancelMode::CancelInFlight {
-            entry.inflight = None;
-            if had_inflight {
-                tracing::debug!(
-                    target: "fret_query::diag",
-                    namespace = entry.namespace,
-                    hash = entry.hash,
-                    debug_label = entry.debug_label,
-                    type_name = entry.type_name,
-                    model_id = ?entry.model_id,
-                    cancel_mode = ?entry.policy.cancel_mode,
-                    "query inflight cancelled by invalidate"
-                );
-            }
-        }
+        self.runtime.reap_retired_tasks();
+        let (inflight, retry_wake) = {
+            let mut entries = self
+                .runtime
+                .entries
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            let Some(entry) = entries.get_mut(&key_id) else {
+                return;
+            };
+            let had_inflight = entry.inflight.is_some();
+            entry.stale = true;
+            entry.retry.next_retry_at = None;
+            let retry_wake = entry.invalidate_retry_wake();
+            let inflight = if entry.policy.cancel_mode == QueryCancelMode::CancelInFlight {
+                let inflight = entry.take_inflight();
+                if had_inflight {
+                    tracing::debug!(
+                        target: "fret_query::diag",
+                        namespace = entry.namespace,
+                        hash = entry.hash,
+                        debug_label = entry.debug_label,
+                        type_name = entry.type_name,
+                        model_id = ?entry.model_id,
+                        cancel_mode = ?entry.policy.cancel_mode,
+                        "query inflight cancelled by invalidate"
+                    );
+                }
+                inflight
+            } else {
+                None
+            };
 
-        tracing::debug!(
-            target: "fret_query::diag",
-            namespace = entry.namespace,
-            hash = entry.hash,
-            debug_label = entry.debug_label,
-            type_name = entry.type_name,
-            model_id = ?entry.model_id,
-            "query invalidated"
-        );
+            tracing::debug!(
+                target: "fret_query::diag",
+                namespace = entry.namespace,
+                hash = entry.hash,
+                debug_label = entry.debug_label,
+                type_name = entry.type_name,
+                model_id = ?entry.model_id,
+                "query invalidated"
+            );
+            (inflight, retry_wake)
+        };
+        self.runtime.retire_tasks(inflight, true);
+        self.runtime.retire_tasks(retry_wake, true);
     }
 
     pub fn invalidate_namespace(&mut self, namespace: &'static str) {
-        let mut entries = self
-            .runtime
-            .entries
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        let mut affected = 0usize;
-        for entry in entries.values_mut() {
-            if entry.namespace == namespace {
+        self.runtime.reap_retired_tasks();
+        let (affected, tasks) = {
+            let mut entries = self
+                .runtime
+                .entries
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            let mut affected = 0usize;
+            let mut tasks = Vec::new();
+            for entry in entries.values_mut() {
+                if entry.namespace != namespace {
+                    continue;
+                }
                 let had_inflight = entry.inflight.is_some();
                 entry.stale = true;
                 entry.retry.next_retry_at = None;
-                if let Some(token) = entry.retry.scheduled_wake.take() {
-                    token.cancel();
-                }
+                tasks.extend(entry.invalidate_retry_wake().map(|task| (task, true)));
                 if entry.policy.cancel_mode == QueryCancelMode::CancelInFlight {
-                    entry.inflight = None;
+                    tasks.extend(entry.take_inflight().map(|task| (task, true)));
                     if had_inflight {
                         tracing::debug!(
                             target: "fret_query::diag",
@@ -1318,6 +1668,10 @@ impl QueryClient {
                 }
                 affected = affected.saturating_add(1);
             }
+            (affected, tasks)
+        };
+        for (task, cancel) in tasks {
+            self.runtime.retire_tasks(std::iter::once(task), cancel);
         }
 
         tracing::debug!(
@@ -1409,7 +1763,6 @@ impl QueryClient {
             apply: apply_query_result::<T>,
             apply_retry: apply_query_retry_state::<T>,
         });
-
         let remounted = match entry.last_observed_frame {
             None => true,
             Some(prev) => frame_id.0.saturating_sub(prev.0) > 1,
@@ -1679,109 +2032,48 @@ impl QueryClient {
         let key_id = key.id();
         let model_id = model.id();
         let inflight_id = self.runtime.next_inflight_id();
+        if !self.prepare_fetch(key_id, &policy, inflight_id, || {
+            app.models_mut()
+                .update(&model, |state| {
+                    mark_query_loading(state, inflight_id, &policy)
+                })
+                .is_ok()
+        }) {
+            return;
+        }
         let sender = self.runtime.inbox.sender();
         let started_at = now;
 
-        let task =
-            self.runtime
-                .exec
-                .spawn_background_to_inbox(Some(window), sender, move |token| {
-                    let result = if cfg!(panic = "unwind") {
-                        catch_unwind(AssertUnwindSafe(|| fetch(token)))
-                    } else {
-                        Ok(fetch(token))
-                    };
-
-                    let finished_at = Instant::now();
-                    let duration = finished_at.duration_since(started_at);
-
-                    let result = match result {
-                        Ok(Ok(value)) => Ok(Box::new(value) as Box<dyn Any + Send>),
-                        Ok(Err(err)) => Err(err),
-                        Err(panic) => {
-                            let loc = Location::caller();
-                            let _ = loc;
-                            resume_unwind(panic)
-                        }
-                    };
-
-                    QueryInboxMsg {
-                        window: Some(window),
-                        key: key_id,
-                        model_id,
-                        inflight_id: Some(inflight_id),
-                        apply: Some(QueryApplyMsg {
-                            inflight_id,
-                            finished_at,
-                            duration,
-                            result,
-                        }),
-                    }
-                });
-
-        let mut entries = self
-            .runtime
-            .entries
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        let Some(entry) = entries.get_mut(&key_id) else {
-            return;
-        };
-
-        entry.retry.next_retry_at = None;
-        if let Some(token) = entry.retry.scheduled_wake.take() {
-            token.cancel();
-        }
-
-        if let Some(prev) = entry.inflight.take() {
-            let Inflight { task, .. } = prev;
-            match policy.cancel_mode {
-                QueryCancelMode::CancelInFlight => {
-                    tracing::debug!(
-                        target: "fret_query::diag",
-                        namespace = entry.namespace,
-                        hash = entry.hash,
-                        debug_label = entry.debug_label,
-                        type_name = entry.type_name,
-                        model_id = ?entry.model_id,
-                        cancel_mode = ?policy.cancel_mode,
-                        "query inflight cancelled by new fetch"
-                    );
-                    drop(task)
-                }
-                QueryCancelMode::KeepInFlight => task.detach(),
-            }
-        }
-
-        entry.stale = false;
-        entry.status = QueryStatus::Loading;
-        entry.inflight = Some(Inflight {
-            id: inflight_id,
-            started_at,
-            task,
-        });
-
-        tracing::debug!(
-            target: "fret_query::diag",
-            namespace = entry.namespace,
-            hash = entry.hash,
-            debug_label = entry.debug_label,
-            type_name = entry.type_name,
-            model_id = ?entry.model_id,
+        let terminal = QueryInboxMsg::terminal_error(
+            window,
+            key_id,
+            model_id,
             inflight_id,
-            "query fetch started"
+            started_at,
+            QueryError::permanent("query driver terminated before producing a result"),
+        );
+        let task = self.runtime.exec.spawn_background_to_inbox(
+            Some(window),
+            sender,
+            move |token| {
+                let result = if cfg!(panic = "unwind") {
+                    catch_unwind(AssertUnwindSafe(|| fetch(token)))
+                } else {
+                    Ok(fetch(token))
+                };
+
+                let result = match result {
+                    Ok(Ok(value)) => Ok(Box::new(value) as Box<dyn Any + Send>),
+                    Ok(Err(err)) => Err(err),
+                    Err(panic) => resume_unwind(panic),
+                };
+
+                QueryInboxMsg::completion(window, key_id, model_id, inflight_id, started_at, result)
+            },
+            terminal,
         );
 
-        let _ = app.models_mut().update(&model, |st| {
-            st.status = QueryStatus::Loading;
-            st.inflight = Some(inflight_id);
-            st.error = None;
-            st.retry.max_retries = policy.retry.max_retries();
-            st.retry.next_retry_at = None;
-            if !policy.keep_previous_data_while_loading {
-                st.data = None;
-            }
-        });
+        self.runtime.attach_inflight(key_id, inflight_id, task);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1792,7 +2084,7 @@ impl QueryClient {
         key: QueryKey<T>,
         policy: QueryPolicy,
         model: Model<QueryState<T>>,
-        spawner: &dyn FutureSpawner,
+        spawner: &dyn LegacyFutureSpawner,
         fetch: impl FnOnce(CancellationToken) -> Fut + Send + 'static,
         now: Instant,
     ) where
@@ -1803,9 +2095,28 @@ impl QueryClient {
         let key_id = key.id();
         let model_id = model.id();
         let inflight_id = self.runtime.next_inflight_id();
+        if !self.prepare_fetch(key_id, &policy, inflight_id, || {
+            app.models_mut()
+                .update(&model, |state| {
+                    mark_query_loading(state, inflight_id, &policy)
+                })
+                .is_ok()
+        }) {
+            return;
+        }
         let sender = self.runtime.inbox.sender();
         let started_at = now;
 
+        let terminal_error =
+            QueryError::permanent("async query driver terminated before producing a result");
+        let terminal = QueryInboxMsg::terminal_error(
+            window,
+            key_id,
+            model_id,
+            inflight_id,
+            started_at,
+            terminal_error.clone(),
+        );
         let task = self.runtime.exec.spawn_future_to_inbox(
             spawner,
             Some(window),
@@ -1813,91 +2124,29 @@ impl QueryClient {
             move |token| async move {
                 let result = fetch(token).await;
 
-                let finished_at = Instant::now();
-                let duration = finished_at.duration_since(started_at);
                 let result = match result {
                     Ok(value) => Ok(Box::new(value) as Box<dyn Any + Send>),
                     Err(err) => Err(err),
                 };
 
-                QueryInboxMsg {
-                    window: Some(window),
-                    key: key_id,
-                    model_id,
-                    inflight_id: Some(inflight_id),
-                    apply: Some(QueryApplyMsg {
-                        inflight_id,
-                        finished_at,
-                        duration,
-                        result,
-                    }),
-                }
+                QueryInboxMsg::completion(window, key_id, model_id, inflight_id, started_at, result)
             },
+            terminal,
         );
-
-        let mut entries = self
-            .runtime
-            .entries
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        let Some(entry) = entries.get_mut(&key_id) else {
-            return;
-        };
-
-        entry.retry.next_retry_at = None;
-        if let Some(token) = entry.retry.scheduled_wake.take() {
-            token.cancel();
-        }
-
-        if let Some(prev) = entry.inflight.take() {
-            let Inflight { task, .. } = prev;
-            match policy.cancel_mode {
-                QueryCancelMode::CancelInFlight => {
-                    tracing::debug!(
-                        target: "fret_query::diag",
-                        namespace = entry.namespace,
-                        hash = entry.hash,
-                        debug_label = entry.debug_label,
-                        type_name = entry.type_name,
-                        model_id = ?entry.model_id,
-                        cancel_mode = ?policy.cancel_mode,
-                        "query inflight cancelled by new fetch"
-                    );
-                    drop(task)
+        let task = match task {
+            Ok(task) => task,
+            Err(_) => {
+                let failure =
+                    self.fail_fetch_to_start(key, &policy, Some(inflight_id), now, terminal_error);
+                if let Some(failure) = failure {
+                    let _ = app
+                        .models_mut()
+                        .update(&model, |state| failure.apply(state));
                 }
-                QueryCancelMode::KeepInFlight => task.detach(),
+                return;
             }
-        }
-
-        entry.stale = false;
-        entry.status = QueryStatus::Loading;
-        entry.inflight = Some(Inflight {
-            id: inflight_id,
-            started_at,
-            task,
-        });
-
-        tracing::debug!(
-            target: "fret_query::diag",
-            namespace = entry.namespace,
-            hash = entry.hash,
-            debug_label = entry.debug_label,
-            type_name = entry.type_name,
-            model_id = ?entry.model_id,
-            inflight_id,
-            "query fetch started"
-        );
-
-        let _ = app.models_mut().update(&model, |st| {
-            st.status = QueryStatus::Loading;
-            st.inflight = Some(inflight_id);
-            st.error = None;
-            st.retry.max_retries = policy.retry.max_retries();
-            st.retry.next_retry_at = None;
-            if !policy.keep_previous_data_while_loading {
-                st.data = None;
-            }
-        });
+        };
+        self.runtime.attach_inflight(key_id, inflight_id, task);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1908,7 +2157,7 @@ impl QueryClient {
         key: QueryKey<T>,
         policy: QueryPolicy,
         model: Model<QueryState<T>>,
-        spawner: &dyn FutureSpawner,
+        spawner: &dyn LegacyFutureSpawner,
         fetch: impl FnOnce(CancellationToken) -> Fut + 'static,
         now: Instant,
     ) where
@@ -1919,134 +2168,67 @@ impl QueryClient {
         let key_id = key.id();
         let model_id = model.id();
         let inflight_id = self.runtime.next_inflight_id();
+        if !self.prepare_fetch(key_id, &policy, inflight_id, || {
+            app.models_mut()
+                .update(&model, |state| {
+                    mark_query_loading(state, inflight_id, &policy)
+                })
+                .is_ok()
+        }) {
+            return;
+        }
         let sender = self.runtime.inbox.sender();
         let started_at = now;
 
-        let Some(task) = self.runtime.exec.spawn_local_future_to_inbox(
+        let terminal_error =
+            QueryError::permanent("local async query driver terminated before producing a result");
+        let terminal = QueryInboxMsg::terminal_error(
+            window,
+            key_id,
+            model_id,
+            inflight_id,
+            started_at,
+            terminal_error.clone(),
+        );
+        let task = self.runtime.exec.spawn_local_future_to_inbox(
             spawner,
             Some(window),
             sender,
             move |token| async move {
                 let result = fetch(token).await;
 
-                let finished_at = Instant::now();
-                let duration = finished_at.duration_since(started_at);
                 let result = match result {
                     Ok(value) => Ok(Box::new(value) as Box<dyn Any + Send>),
                     Err(err) => Err(err),
                 };
 
-                QueryInboxMsg {
-                    window: Some(window),
-                    key: key_id,
-                    model_id,
-                    inflight_id: Some(inflight_id),
-                    apply: Some(QueryApplyMsg {
-                        inflight_id,
-                        finished_at,
-                        duration,
-                        result,
-                    }),
-                }
+                QueryInboxMsg::completion(window, key_id, model_id, inflight_id, started_at, result)
             },
-        ) else {
-            let _ = app.models_mut().update(&model, |st| {
-                st.status = QueryStatus::Error;
-                st.error = Some(QueryError::permanent(
-                    "FutureSpawner does not support local futures (use a wasm/local spawner or use_query_async)",
-                ));
-            });
-
-            let mut entries = self
-                .runtime
-                .entries
-                .lock()
-                .unwrap_or_else(|p| p.into_inner());
-            if let Some(entry) = entries.get_mut(&key_id) {
-                entry.status = QueryStatus::Error;
-                entry.last_error_kind = Some(QueryErrorKind::Permanent);
-                entry.last_error_message = Some(Arc::from(
-                    "FutureSpawner does not support local futures (use a wasm/local spawner or use_query_async)",
-                ));
-                entry.updated_at = Some(now);
-                entry.last_duration = None;
-            }
-
-            tracing::debug!(
-                target: "fret_query::diag",
-                namespace = key.namespace(),
-                hash = key.hash(),
-                debug_label = key.debug_label(),
-                type_name = type_name::<T>(),
-                model_id = ?model_id,
-                "query fetch failed to start: local future spawner unsupported"
-            );
-            return;
-        };
-
-        let mut entries = self
-            .runtime
-            .entries
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        let Some(entry) = entries.get_mut(&key_id) else {
-            return;
-        };
-
-        entry.retry.next_retry_at = None;
-        if let Some(token) = entry.retry.scheduled_wake.take() {
-            token.cancel();
-        }
-
-        if let Some(prev) = entry.inflight.take() {
-            let Inflight { task, .. } = prev;
-            match policy.cancel_mode {
-                QueryCancelMode::CancelInFlight => {
-                    tracing::debug!(
-                        target: "fret_query::diag",
-                        namespace = entry.namespace,
-                        hash = entry.hash,
-                        debug_label = entry.debug_label,
-                        type_name = entry.type_name,
-                        model_id = ?entry.model_id,
-                        cancel_mode = ?policy.cancel_mode,
-                        "query inflight cancelled by new fetch"
-                    );
-                    drop(task)
-                }
-                QueryCancelMode::KeepInFlight => task.detach(),
-            }
-        }
-
-        entry.stale = false;
-        entry.status = QueryStatus::Loading;
-        entry.inflight = Some(Inflight {
-            id: inflight_id,
-            started_at,
-            task,
-        });
-
-        tracing::debug!(
-            target: "fret_query::diag",
-            namespace = entry.namespace,
-            hash = entry.hash,
-            debug_label = entry.debug_label,
-            type_name = entry.type_name,
-            model_id = ?entry.model_id,
-            inflight_id,
-            "query fetch started"
+            terminal,
         );
-
-        let _ = app.models_mut().update(&model, |st| {
-            st.status = QueryStatus::Loading;
-            st.inflight = Some(inflight_id);
-            st.error = None;
-            st.retry.max_retries = policy.retry.max_retries();
-            st.retry.next_retry_at = None;
-            if !policy.keep_previous_data_while_loading {
-                st.data = None;
+        let task = match task {
+            Ok(task) => task,
+            Err(_) => {
+                let failure =
+                    self.fail_fetch_to_start(key, &policy, Some(inflight_id), now, terminal_error);
+                if let Some(failure) = failure {
+                    let _ = app
+                        .models_mut()
+                        .update(&model, |state| failure.apply(state));
+                }
+                tracing::debug!(
+                    target: "fret_query::diag",
+                    namespace = key.namespace(),
+                    hash = key.hash(),
+                    debug_label = key.debug_label(),
+                    type_name = type_name::<T>(),
+                    model_id = ?model_id,
+                    "query fetch failed to start: local future spawner rejected driver"
+                );
+                return;
             }
-        });
+        };
+        self.runtime.attach_inflight(key_id, inflight_id, task);
     }
 
     pub fn gc(&mut self, now: Instant) {
@@ -2055,35 +2237,25 @@ impl QueryClient {
             return;
         }
         self.last_gc_at = Some(now);
+        self.runtime.reap_retired_tasks();
 
-        let evict: Vec<QueryKeyId> = {
-            let entries = self
-                .runtime
-                .entries
-                .lock()
-                .unwrap_or_else(|p| p.into_inner());
-            entries
-                .iter()
-                .filter_map(|(key, entry)| {
-                    let idle = entry.inflight.is_none();
-                    let expired = now.duration_since(entry.last_used) >= entry.policy.cache_time;
-                    (idle && expired).then_some(*key)
-                })
-                .collect()
-        };
-
-        if evict.is_empty() {
-            return;
-        }
-
-        {
+        let (evict, retiring): (Vec<QueryKeyId>, Vec<BackgroundTask>) = {
             let mut entries = self
                 .runtime
                 .entries
                 .lock()
                 .unwrap_or_else(|p| p.into_inner());
+            let evict = entries
+                .iter()
+                .filter_map(|(key, entry)| {
+                    let idle = entry.inflight.is_none() && entry.retry.scheduled_wake.is_none();
+                    let expired = now.duration_since(entry.last_used) >= entry.policy.cache_time;
+                    (idle && expired).then_some(*key)
+                })
+                .collect::<Vec<_>>();
+            let mut retiring = Vec::new();
             for key in &evict {
-                if let Some(entry) = entries.get(key) {
+                if let Some(mut entry) = entries.remove(key) {
                     tracing::debug!(
                         target: "fret_query::diag",
                         namespace = entry.namespace,
@@ -2093,9 +2265,15 @@ impl QueryClient {
                         model_id = ?entry.model_id,
                         "query cache evicted by gc"
                     );
+                    retiring.extend(entry.take_all_tasks());
                 }
-                entries.remove(key);
             }
+            (evict, retiring)
+        };
+        self.runtime.retire_tasks(retiring, true);
+
+        if evict.is_empty() {
+            return;
         }
 
         for key in evict {
@@ -2313,10 +2491,15 @@ pub mod ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
     use std::future::Future;
     use std::pin::Pin;
 
     use fret_app::App;
+    use fret_executor::{
+        ExecutionStatus, FutureDrain, FutureDrainClaimed, FutureSpawnRejectReason,
+        FutureSpawnRejected, InboxConfig, LegacyLocalFutureDriver, LegacySendFutureDriver,
+    };
     use fret_runtime::{DispatchPriority, Dispatcher, ExecCapabilities, Runnable};
     use pollster::block_on;
 
@@ -2338,7 +2521,7 @@ mod tests {
         }
     }
 
-    impl Dispatcher for TestDispatcher {
+    unsafe impl Dispatcher for TestDispatcher {
         fn dispatch_on_main_thread(&self, task: Runnable) {
             self.main.lock().unwrap().push(task);
         }
@@ -2376,14 +2559,80 @@ mod tests {
         }
     }
 
-    impl FutureSpawner for TestSpawner {
-        fn spawn_send(&self, fut: Pin<Box<dyn Future<Output = ()> + Send + 'static>>) {
-            self.send.lock().unwrap().push(fut);
+    impl LegacyFutureSpawner for TestSpawner {
+        fn spawn_send(
+            &self,
+            driver: LegacySendFutureDriver,
+        ) -> Result<(), FutureSpawnRejected<LegacySendFutureDriver>> {
+            self.send.lock().unwrap().push(driver);
+            Ok(())
         }
 
-        fn spawn_local(&self, fut: Pin<Box<dyn Future<Output = ()> + 'static>>) -> bool {
-            block_on(fut);
-            true
+        fn spawn_local(
+            &self,
+            driver: LegacyLocalFutureDriver,
+        ) -> Result<(), FutureSpawnRejected<LegacyLocalFutureDriver>> {
+            block_on(driver);
+            Ok(())
+        }
+
+        fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+            drop(self.drain_send());
+            Ok(Box::pin(std::future::ready(Ok(()))))
+        }
+    }
+
+    struct RejectSpawner;
+
+    impl LegacyFutureSpawner for RejectSpawner {
+        fn spawn_send(
+            &self,
+            driver: LegacySendFutureDriver,
+        ) -> Result<(), FutureSpawnRejected<LegacySendFutureDriver>> {
+            Err(FutureSpawnRejected::new(
+                FutureSpawnRejectReason::Unavailable,
+                driver,
+            ))
+        }
+
+        fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+            Ok(Box::pin(std::future::ready(Ok(()))))
+        }
+    }
+
+    thread_local! {
+        static REENTRANT_QUERY_DRAIN: RefCell<Option<Box<dyn FnOnce()>>> = RefCell::new(None);
+    }
+
+    struct ReentrantLocalSpawner;
+
+    impl LegacyFutureSpawner for ReentrantLocalSpawner {
+        fn spawn_send(
+            &self,
+            driver: LegacySendFutureDriver,
+        ) -> Result<(), FutureSpawnRejected<LegacySendFutureDriver>> {
+            Err(FutureSpawnRejected::new(
+                FutureSpawnRejectReason::Unsupported,
+                driver,
+            ))
+        }
+
+        fn spawn_local(
+            &self,
+            driver: LegacyLocalFutureDriver,
+        ) -> Result<(), FutureSpawnRejected<LegacyLocalFutureDriver>> {
+            block_on(driver);
+            let drain = REENTRANT_QUERY_DRAIN.with(|slot| {
+                slot.borrow_mut()
+                    .take()
+                    .expect("the test installs one reentrant query drain")
+            });
+            drain();
+            Ok(())
+        }
+
+        fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+            Ok(Box::pin(std::future::ready(Ok(()))))
         }
     }
 
@@ -2404,6 +2653,111 @@ mod tests {
         .unwrap();
 
         assert_eq!(dispatcher.take_background().len(), 1);
+    }
+
+    #[test]
+    fn keep_inflight_retains_superseded_task_until_terminal() {
+        let mut app = App::new();
+        let dispatcher = Arc::new(TestDispatcher::default());
+        let dispatcher_handle: DispatcherHandle = dispatcher.clone();
+        app.set_global::<DispatcherHandle>(dispatcher_handle);
+
+        let window = AppWindowId::default();
+        let key = QueryKey::<u32>::new("test.query.keep_inflight.v1", &0u32);
+        let policy = QueryPolicy {
+            dedupe_inflight: false,
+            cancel_mode: QueryCancelMode::KeepInFlight,
+            ..Default::default()
+        };
+
+        with_query_client(&mut app, |client, app| {
+            let _ = client.use_query(app, window, key, policy.clone(), |_token| Ok(1));
+            client.invalidate(app, key);
+            let _ = client.use_query(app, window, key, policy.clone(), |_token| Ok(2));
+
+            let entries = client
+                .runtime
+                .entries
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let entry = entries.get(&key.id()).unwrap();
+            assert_eq!(
+                entry
+                    .inflight
+                    .as_ref()
+                    .unwrap()
+                    .task
+                    .as_ref()
+                    .unwrap()
+                    .status(),
+                ExecutionStatus::Queued
+            );
+            drop(entries);
+            let retired = client
+                .runtime
+                .retired_tasks
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            assert_eq!(retired.len(), 1);
+            assert_eq!(retired[0].status(), ExecutionStatus::Queued);
+        })
+        .unwrap();
+
+        let tasks = dispatcher.take_background();
+        assert_eq!(tasks.len(), 2);
+        for task in tasks {
+            task();
+        }
+
+        with_query_client(&mut app, |client, _app| {
+            let entries = client
+                .runtime
+                .entries
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let entry = entries.get(&key.id()).unwrap();
+            assert!(
+                entry
+                    .inflight
+                    .as_ref()
+                    .unwrap()
+                    .task
+                    .as_ref()
+                    .unwrap()
+                    .is_finished()
+            );
+            drop(entries);
+            let retired = client
+                .runtime
+                .retired_tasks
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            assert_eq!(retired.len(), 1);
+            assert!(retired[0].is_finished());
+        })
+        .unwrap();
+
+        while drain_inboxes(&mut app, Some(window)) {}
+
+        with_query_client(&mut app, |client, _app| {
+            let entries = client
+                .runtime
+                .entries
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let entry = entries.get(&key.id()).unwrap();
+            assert!(entry.inflight.is_none());
+            drop(entries);
+            assert!(
+                client
+                    .runtime
+                    .retired_tasks
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .is_empty()
+            );
+        })
+        .unwrap();
     }
 
     #[test]
@@ -2450,8 +2804,8 @@ mod tests {
         app.set_global::<DispatcherHandle>(dispatcher_handle);
 
         let spawner = Arc::new(TestSpawner::default());
-        let spawner_handle: FutureSpawnerHandle = spawner.clone();
-        app.set_global::<FutureSpawnerHandle>(spawner_handle);
+        let spawner_handle: LegacyFutureSpawnerHandle = spawner.clone();
+        app.set_global::<LegacyFutureSpawnerHandle>(spawner_handle);
 
         let window = AppWindowId::default();
         let key = QueryKey::<u32>::new("test.query.v1", &321u32);
@@ -2478,6 +2832,231 @@ mod tests {
     }
 
     #[test]
+    fn local_completion_drained_before_spawn_returns_does_not_leave_phantom_inflight() {
+        let mut app = App::new();
+        let dispatcher: DispatcherHandle = Arc::new(TestDispatcher::default());
+        app.set_global::<DispatcherHandle>(dispatcher);
+        let spawner: LegacyFutureSpawnerHandle = Arc::new(ReentrantLocalSpawner);
+        app.set_global::<LegacyFutureSpawnerHandle>(spawner);
+
+        let window = AppWindowId::default();
+        let key = QueryKey::<u32>::new("test.query.reentrant_spawn.v1", &0u32);
+        let handle = with_query_client(&mut app, |client, app| {
+            let runtime = client.runtime.clone();
+            let mut host = App::new();
+            *host.models_mut() = app.models().clone();
+            REENTRANT_QUERY_DRAIN.with(|slot| {
+                assert!(slot.borrow().is_none());
+                slot.replace(Some(Box::new(move || {
+                    for message in runtime.inbox.drain() {
+                        runtime.apply_inbox_msg(&mut host, message);
+                    }
+                })));
+            });
+
+            client.use_query_async_local(app, window, key, QueryPolicy::default(), |_token| async {
+                Ok(73)
+            })
+        })
+        .unwrap();
+
+        let state = handle.model.read_ref(&app, Clone::clone).unwrap();
+        assert_eq!(state.status, QueryStatus::Success);
+        assert_eq!(state.data.as_deref().copied(), Some(73));
+        assert!(state.inflight.is_none());
+        with_query_client(&mut app, |client, _app| {
+            let entries = client
+                .runtime
+                .entries
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            assert!(entries.get(&key.id()).unwrap().inflight.is_none());
+            drop(entries);
+            assert!(
+                client
+                    .runtime
+                    .retired_tasks
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .is_empty()
+            );
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn completion_flood_cannot_leave_the_oldest_query_loading() {
+        let mut app = App::new();
+        let dispatcher = Arc::new(TestDispatcher::default());
+        let dispatcher_handle: DispatcherHandle = dispatcher.clone();
+        app.set_global::<DispatcherHandle>(dispatcher_handle);
+
+        let spawner = Arc::new(TestSpawner::default());
+        let spawner_handle: LegacyFutureSpawnerHandle = spawner.clone();
+        app.set_global::<LegacyFutureSpawnerHandle>(spawner_handle);
+
+        let window = AppWindowId::default();
+        let completion_count = InboxConfig::default().capacity + 1;
+        let handles = with_query_client(&mut app, |client, app| {
+            (0..completion_count)
+                .map(|value| {
+                    let key = QueryKey::<usize>::new("test.query.completion_flood.v1", &value);
+                    client.use_query_async(
+                        app,
+                        window,
+                        key,
+                        QueryPolicy::default(),
+                        move |_token| async move { Ok(value) },
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap();
+
+        for future in spawner.drain_send() {
+            block_on(future);
+        }
+        assert!(drain_inboxes(&mut app, Some(window)));
+
+        for (expected, handle) in handles.into_iter().enumerate() {
+            let state = handle.model.read_ref(&app, Clone::clone).unwrap();
+            assert_eq!(state.status, QueryStatus::Success, "query {expected}");
+            assert_eq!(state.data.as_deref().copied(), Some(expected));
+        }
+    }
+
+    #[test]
+    fn rejected_send_spawn_transitions_query_to_terminal_error() {
+        let mut app = App::new();
+        let dispatcher = Arc::new(TestDispatcher::default());
+        let dispatcher_handle: DispatcherHandle = dispatcher.clone();
+        app.set_global::<DispatcherHandle>(dispatcher_handle);
+
+        let spawner_handle: LegacyFutureSpawnerHandle = Arc::new(RejectSpawner);
+        app.set_global::<LegacyFutureSpawnerHandle>(spawner_handle);
+        let window = AppWindowId::default();
+        let key = QueryKey::<u32>::new("test.query.rejected_spawn.v1", &1u32);
+
+        let handle = with_query_client(&mut app, |client, app| {
+            client.use_query_async(
+                app,
+                window,
+                key,
+                QueryPolicy::default(),
+                |_token| async move { Ok(123u32) },
+            )
+        })
+        .unwrap();
+
+        let state = handle.model.read_ref(&app, Clone::clone).unwrap();
+        assert_eq!(state.status, QueryStatus::Error);
+        assert!(state.inflight.is_none());
+        assert!(state.error.is_some());
+    }
+
+    #[test]
+    fn dropped_send_future_transitions_query_to_terminal_error() {
+        let mut app = App::new();
+        let dispatcher = Arc::new(TestDispatcher::default());
+        let dispatcher_handle: DispatcherHandle = dispatcher.clone();
+        app.set_global::<DispatcherHandle>(dispatcher_handle);
+
+        let spawner = Arc::new(TestSpawner::default());
+        let spawner_handle: LegacyFutureSpawnerHandle = spawner.clone();
+        app.set_global::<LegacyFutureSpawnerHandle>(spawner_handle);
+        let window = AppWindowId::default();
+        let key = QueryKey::<u32>::new("test.query.dropped_driver.v1", &1u32);
+
+        let handle = with_query_client(&mut app, |client, app| {
+            client.use_query_async(
+                app,
+                window,
+                key,
+                QueryPolicy::default(),
+                |_token| async move { Ok(123u32) },
+            )
+        })
+        .unwrap();
+
+        drop(spawner.drain_send());
+        assert!(drain_inboxes(&mut app, Some(window)));
+
+        let state = handle.model.read_ref(&app, Clone::clone).unwrap();
+        assert_eq!(state.status, QueryStatus::Error);
+        assert!(state.inflight.is_none());
+        assert_eq!(
+            state
+                .error
+                .as_ref()
+                .map(QueryError::message)
+                .map(AsRef::as_ref),
+            Some("async query driver terminated before producing a result")
+        );
+    }
+
+    #[test]
+    fn panicking_send_future_transitions_query_to_terminal_error() {
+        let mut app = App::new();
+        let dispatcher = Arc::new(TestDispatcher::default());
+        let dispatcher_handle: DispatcherHandle = dispatcher.clone();
+        app.set_global::<DispatcherHandle>(dispatcher_handle);
+
+        let spawner = Arc::new(TestSpawner::default());
+        let spawner_handle: LegacyFutureSpawnerHandle = spawner.clone();
+        app.set_global::<LegacyFutureSpawnerHandle>(spawner_handle);
+        let window = AppWindowId::default();
+        let key = QueryKey::<u32>::new("test.query.panicking_driver.v1", &1u32);
+
+        let handle = with_query_client(&mut app, |client, app| {
+            client.use_query_async(
+                app,
+                window,
+                key,
+                QueryPolicy::default(),
+                |_token| async move { panic!("query future panic") },
+            )
+        })
+        .unwrap();
+
+        for future in spawner.drain_send() {
+            block_on(future);
+        }
+        assert!(drain_inboxes(&mut app, Some(window)));
+
+        let state = handle.model.read_ref(&app, Clone::clone).unwrap();
+        assert_eq!(state.status, QueryStatus::Error);
+        assert!(state.inflight.is_none());
+        assert!(state.error.is_some());
+    }
+
+    #[test]
+    fn panicking_background_fetch_transitions_query_to_terminal_error() {
+        let mut app = App::new();
+        let dispatcher = Arc::new(TestDispatcher::default());
+        let dispatcher_handle: DispatcherHandle = dispatcher.clone();
+        app.set_global::<DispatcherHandle>(dispatcher_handle);
+        let window = AppWindowId::default();
+        let key = QueryKey::<u32>::new("test.query.panicking_background.v1", &1u32);
+
+        let handle = with_query_client(&mut app, |client, app| {
+            client.use_query(app, window, key, QueryPolicy::default(), |_token| {
+                panic!("query background panic")
+            })
+        })
+        .unwrap();
+
+        for task in dispatcher.take_background() {
+            assert!(catch_unwind(AssertUnwindSafe(task)).is_err());
+        }
+        assert!(drain_inboxes(&mut app, Some(window)));
+
+        let state = handle.model.read_ref(&app, Clone::clone).unwrap();
+        assert_eq!(state.status, QueryStatus::Error);
+        assert!(state.inflight.is_none());
+        assert!(state.error.is_some());
+    }
+
+    #[test]
     fn use_query_async_local_fetches_and_applies() {
         let mut app = App::new();
         let dispatcher = Arc::new(TestDispatcher::default());
@@ -2485,8 +3064,8 @@ mod tests {
         app.set_global::<DispatcherHandle>(dispatcher_handle);
 
         let spawner = Arc::new(TestSpawner::default());
-        let spawner_handle: FutureSpawnerHandle = spawner.clone();
-        app.set_global::<FutureSpawnerHandle>(spawner_handle);
+        let spawner_handle: LegacyFutureSpawnerHandle = spawner.clone();
+        app.set_global::<LegacyFutureSpawnerHandle>(spawner_handle);
 
         let window = AppWindowId::default();
         let key = QueryKey::<u32>::new("test.query.v1", &654u32);

@@ -36,6 +36,21 @@ impl DependencySpec<'_> {
             }
         }
     }
+
+    fn executor_dependency_line(&self) -> String {
+        match self {
+            Self::Published { version } => {
+                format!("fret-executor = {{ version = \"{version}\", features = [\"tokio\"] }}\n")
+            }
+            Self::WorkspacePath { workspace_prefix } => {
+                let executor_path =
+                    join_workspace_path(workspace_prefix, "ecosystem/fret-executor");
+                format!(
+                    "fret-executor = {{ path = \"{executor_path}\", features = [\"tokio\"] }}\n"
+                )
+            }
+        }
+    }
 }
 
 fn join_workspace_path(workspace_prefix: &str, subpath: &str) -> String {
@@ -242,6 +257,7 @@ fn mutation_workbench_template_cargo_toml_with(
         String::new()
     };
     let fret_dep = deps.fret_dependency_line(&kit_features);
+    let executor_dep = deps.executor_dependency_line();
 
     format!(
         r#"[package]
@@ -253,6 +269,7 @@ edition = "2024"
 anyhow = "1"
 {fret_dep}
 {radix_dep}
+{executor_dep}
 tokio = {{ version = "1", default-features = false, features = ["rt-multi-thread", "time"] }}
 
 [workspace]
@@ -1618,9 +1635,7 @@ pub(super) fn mutation_workbench_template_main_rs(
         IconPack::Lucide | IconPack::None => "",
     };
 
-    const TEMPLATE: &str = r#"use std::future::Future;
-use std::pin::Pin;
-use std::sync::{
+    const TEMPLATE: &str = r#"use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
@@ -1629,12 +1644,13 @@ use std::time::Duration;
 use fret::app::LocalState;
 use fret::app::prelude::*;
 use fret::mutation::{
-    CancellationToken, FutureSpawner, FutureSpawnerHandle, MutationError, MutationHandle,
-    MutationPolicy, MutationState,
+    CancellationToken, LegacyFutureSpawnerHandle, MutationError, MutationHandle, MutationPolicy,
+    MutationState,
 };
 use fret::query::{QueryError, QueryKey, QueryPolicy, QueryState};
 use fret::style::{ColorRef, Radius, Space, Theme, ThemeSnapshot};
 use fret::{FretApp, shadcn};
+use fret_executor::TokioSpawner;
 
 mod act {
     fret::actions!([
@@ -1670,23 +1686,14 @@ struct TokioRuntimeGlobal {
     _rt: Arc<tokio::runtime::Runtime>,
 }
 
-#[derive(Clone)]
-struct TokioHandleSpawner(tokio::runtime::Handle);
-
-impl FutureSpawner for TokioHandleSpawner {
-    fn spawn_send(&self, fut: Pin<Box<dyn Future<Output = ()> + Send + 'static>>) {
-        let _ = self.0.spawn(fut);
-    }
-}
-
 fn install_async_runtime(app: &mut App) {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_time()
         .build()
         .expect("failed to build tokio runtime");
     let rt = Arc::new(rt);
-    let spawner: FutureSpawnerHandle = Arc::new(TokioHandleSpawner(rt.handle().clone()));
-    app.set_global::<FutureSpawnerHandle>(spawner);
+    let spawner: LegacyFutureSpawnerHandle = Arc::new(TokioSpawner::new(rt.handle().clone()));
+    app.set_global::<LegacyFutureSpawnerHandle>(spawner);
     app.set_global::<TokioRuntimeGlobal>(TokioRuntimeGlobal { _rt: rt });
 }
 
@@ -3425,6 +3432,8 @@ mod tests {
         assert!(toml.contains("\"shadcn\""));
         assert!(toml.contains("\"state-query\""));
         assert!(toml.contains("\"state-mutation\""));
+        assert!(toml.contains("fret-executor = {"));
+        assert!(toml.contains("features = [\"tokio\"]"));
         assert!(toml.contains("tokio = { version = \"1\""));
         assert!(toml.contains("\"rt-multi-thread\""));
         assert!(toml.contains("\"time\""));

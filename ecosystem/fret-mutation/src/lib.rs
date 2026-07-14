@@ -31,7 +31,11 @@ pub use fret_executor::TokioSpawner;
 #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
 pub use fret_executor::WasmSpawner;
 use fret_executor::{BackgroundTask, Executors, Inbox, InboxDrainer};
-pub use fret_executor::{CancellationToken, FutureSpawner, FutureSpawnerHandle};
+pub use fret_executor::{
+    CancellationToken, FutureDrain, FutureDrainClaimed, FutureDriverFailure,
+    FutureSpawnRejectReason, FutureSpawnRejected, LegacyFutureSpawner, LegacyFutureSpawnerHandle,
+    LegacyLocalFutureDriver, LegacySendFutureDriver,
+};
 use fret_runtime::{
     DispatcherHandle, InboxDrainHost, InboxDrainRegistry, Model, ModelId, ModelStore, UiHost,
     WeakModel,
@@ -262,7 +266,7 @@ impl<TIn: 'static, TOut: 'static> Clone for MutationSubmitter<TIn, TOut> {
 pub struct MutationHandle<TIn: 'static, TOut: 'static> {
     model: Model<MutationState<TIn, TOut>>,
     runtime: MutationRuntimeHandle<TIn, TOut>,
-    spawner: Option<FutureSpawnerHandle>,
+    spawner: Option<LegacyFutureSpawnerHandle>,
     policy: MutationPolicy,
     submitter: MutationSubmitter<TIn, TOut>,
 }
@@ -323,7 +327,7 @@ impl<TIn: 'static, TOut: 'static> MutationHandle<TIn, TOut> {
                 models,
                 Some(input),
                 MutationError::permanent(
-                    "missing FutureSpawnerHandle global (install an async spawner to use mutation_async)",
+                    "missing LegacyFutureSpawnerHandle global (install an async spawner to use mutation_async)",
                 ),
             );
             return true;
@@ -417,7 +421,7 @@ impl<TIn: 'static, TOut: 'static> MutationHandle<TIn, TOut> {
     fn send(
         model: Model<MutationState<TIn, TOut>>,
         runtime: MutationRuntimeHandle<TIn, TOut>,
-        spawner: Option<FutureSpawnerHandle>,
+        spawner: Option<LegacyFutureSpawnerHandle>,
         policy: MutationPolicy,
         submit: impl Fn(CancellationToken, Arc<TIn>) -> SendMutationFuture<TOut> + Send + Sync + 'static,
     ) -> Self {
@@ -433,7 +437,7 @@ impl<TIn: 'static, TOut: 'static> MutationHandle<TIn, TOut> {
     fn local(
         model: Model<MutationState<TIn, TOut>>,
         runtime: MutationRuntimeHandle<TIn, TOut>,
-        spawner: Option<FutureSpawnerHandle>,
+        spawner: Option<LegacyFutureSpawnerHandle>,
         policy: MutationPolicy,
         submit: impl Fn(CancellationToken, Arc<TIn>) -> LocalMutationFuture<TOut> + 'static,
     ) -> Self {
@@ -476,11 +480,48 @@ struct MutationRuntime<TIn: 'static, TOut: 'static> {
     model_id: ModelId,
     exec: Executors,
     inbox: Inbox<MutationInboxMsg<TOut>>,
-    tasks: Arc<Mutex<HashMap<u64, BackgroundTask>>>,
+    tasks: Mutex<MutationTasks>,
     latest_submission_id: AtomicU64,
     completion_token: AtomicU64,
     success_token: AtomicU64,
     _phantom: PhantomData<fn() -> TIn>,
+}
+
+#[derive(Default)]
+struct MutationTasks {
+    active: HashMap<u64, Option<BackgroundTask>>,
+    closing: Vec<BackgroundTask>,
+}
+
+struct MutationStartFailure {
+    submission_id: u64,
+    error: MutationError,
+}
+
+impl MutationStartFailure {
+    fn apply<TIn, TOut>(self, state: &mut MutationState<TIn, TOut>) -> bool {
+        if state.inflight != Some(self.submission_id) {
+            return false;
+        }
+        state.status = MutationStatus::Error;
+        state.inflight = None;
+        state.error = Some(self.error);
+        state.updated_at = Some(Instant::now());
+        state.last_duration = None;
+        true
+    }
+}
+
+impl MutationTasks {
+    fn take(&mut self, submission_id: u64) -> Option<BackgroundTask> {
+        self.active.remove(&submission_id).flatten()
+    }
+
+    fn take_active(&mut self) -> (bool, Vec<BackgroundTask>) {
+        let active = std::mem::take(&mut self.active);
+        let had_active = !active.is_empty();
+        (had_active, active.into_values().flatten().collect())
+    }
 }
 
 impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
@@ -491,7 +532,7 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
             model_id,
             exec: Executors::new(dispatcher),
             inbox: Inbox::new(Default::default()),
-            tasks: Arc::new(Mutex::new(HashMap::new())),
+            tasks: Mutex::new(MutationTasks::default()),
             latest_submission_id: AtomicU64::new(0),
             completion_token: AtomicU64::new(0),
             success_token: AtomicU64::new(0),
@@ -505,7 +546,7 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
         window: AppWindowId,
         input: Arc<TIn>,
         policy: &MutationPolicy,
-        spawner: &dyn FutureSpawner,
+        spawner: &dyn LegacyFutureSpawner,
         submit: Arc<SendSubmitFn<TIn, TOut>>,
     ) -> Result<bool, MutationError> {
         let Some(submission_id) = self.prepare_submit(models, input.clone(), policy)? else {
@@ -514,9 +555,20 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
 
         let started_at = Instant::now();
         let sender = self.inbox.sender();
-        let task = self
-            .exec
-            .spawn_future_to_inbox(spawner, Some(window), sender, {
+        let terminal_error =
+            MutationError::permanent("async mutation driver terminated before producing a result");
+        let terminal = MutationInboxMsg {
+            window,
+            submission_id,
+            finished_at: started_at,
+            duration: Duration::ZERO,
+            result: Err(terminal_error.clone()),
+        };
+        let task = self.exec.spawn_future_to_inbox(
+            spawner,
+            Some(window),
+            sender,
+            {
                 let input = input.clone();
                 let submit = submit.clone();
                 move |token| {
@@ -533,11 +585,22 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
                         }
                     }
                 }
-            });
-        self.tasks
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(submission_id, task);
+            },
+            terminal,
+        );
+        let task = match task {
+            Ok(task) => task,
+            Err(_) => {
+                let failure = MutationStartFailure {
+                    submission_id,
+                    error: terminal_error,
+                };
+                let applied = self.update_state(models, |state| failure.apply(state));
+                self.finish_submission_start_failure(submission_id, applied);
+                return Ok(true);
+            }
+        };
+        self.attach_submission(submission_id, task);
         Ok(true)
     }
 
@@ -547,7 +610,7 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
         window: AppWindowId,
         input: Arc<TIn>,
         policy: &MutationPolicy,
-        spawner: &dyn FutureSpawner,
+        spawner: &dyn LegacyFutureSpawner,
         submit: Rc<LocalSubmitFn<TIn, TOut>>,
     ) -> Result<bool, MutationError> {
         let Some(submission_id) = self.prepare_submit(models, input.clone(), policy)? else {
@@ -556,9 +619,21 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
 
         let started_at = Instant::now();
         let sender = self.inbox.sender();
-        let Some(task) = self
-            .exec
-            .spawn_local_future_to_inbox(spawner, Some(window), sender, {
+        let terminal_error = MutationError::permanent(
+            "local async mutation driver terminated before producing a result",
+        );
+        let terminal = MutationInboxMsg {
+            window,
+            submission_id,
+            finished_at: started_at,
+            duration: Duration::ZERO,
+            result: Err(terminal_error.clone()),
+        };
+        let task = self.exec.spawn_local_future_to_inbox(
+            spawner,
+            Some(window),
+            sender,
+            {
                 let input = input.clone();
                 let submit = submit.clone();
                 move |token| {
@@ -575,17 +650,23 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
                         }
                     }
                 }
-            })
-        else {
-            return Err(MutationError::permanent(
-                "FutureSpawner does not support local futures (use a wasm/local spawner or mutation_async)",
-            ));
+            },
+            terminal,
+        );
+        let task = match task {
+            Ok(task) => task,
+            Err(_) => {
+                let failure = MutationStartFailure {
+                    submission_id,
+                    error: terminal_error,
+                };
+                let applied = self.update_state(models, |state| failure.apply(state));
+                self.finish_submission_start_failure(submission_id, applied);
+                return Ok(true);
+            }
         };
 
-        self.tasks
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(submission_id, task);
+        self.attach_submission(submission_id, task);
         Ok(true)
     }
 
@@ -595,22 +676,25 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
         input: Arc<TIn>,
         policy: &MutationPolicy,
     ) -> Result<Option<u64>, MutationError> {
-        let mut tasks = self.tasks.lock().unwrap_or_else(|p| p.into_inner());
-        match policy.concurrency {
-            MutationConcurrencyPolicy::CancelInFlight => {
-                for (_, task) in tasks.drain() {
-                    drop(task);
+        self.reap_terminal_tasks();
+        let (submission_id, retiring) = {
+            let mut tasks = self.tasks.lock().unwrap_or_else(|p| p.into_inner());
+            let retiring = match policy.concurrency {
+                MutationConcurrencyPolicy::CancelInFlight => tasks.take_active().1,
+                MutationConcurrencyPolicy::DropNewWhileRunning => {
+                    if !tasks.active.is_empty() {
+                        return Ok(None);
+                    }
+                    Vec::new()
                 }
-            }
-            MutationConcurrencyPolicy::DropNewWhileRunning => {
-                if !tasks.is_empty() {
-                    return Ok(None);
-                }
-            }
-            MutationConcurrencyPolicy::AllowParallelLatestWins => {}
-        }
+                MutationConcurrencyPolicy::AllowParallelLatestWins => Vec::new(),
+            };
+            let submission_id = self.latest_submission_id.fetch_add(1, Ordering::SeqCst) + 1;
+            tasks.active.insert(submission_id, None);
+            (submission_id, retiring)
+        };
 
-        let submission_id = self.latest_submission_id.fetch_add(1, Ordering::SeqCst) + 1;
+        self.retire_tasks(retiring, true);
         self.completion_token.store(0, Ordering::SeqCst);
         self.success_token.store(0, Ordering::SeqCst);
         let applied = self
@@ -627,13 +711,32 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
             })
             .is_some();
         if !applied {
-            for (_, task) in tasks.drain() {
-                drop(task);
-            }
+            self.tasks
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .active
+                .remove(&submission_id);
             return Ok(None);
         }
 
         Ok(Some(submission_id))
+    }
+
+    fn attach_submission(&self, submission_id: u64, task: BackgroundTask) {
+        let mut task = Some(task);
+        let attached = {
+            let mut tasks = self.tasks.lock().unwrap_or_else(|p| p.into_inner());
+            match tasks.active.get_mut(&submission_id) {
+                Some(slot) if slot.is_none() => {
+                    *slot = task.take();
+                    true
+                }
+                Some(_) | None => false,
+            }
+        };
+        if !attached {
+            self.retire_tasks(task, true);
+        }
     }
 
     fn update_state<R>(
@@ -651,14 +754,16 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
     }
 
     fn cancel(&self, models: &mut ModelStore) -> bool {
-        let mut tasks = self.tasks.lock().unwrap_or_else(|p| p.into_inner());
-        if tasks.is_empty() {
+        self.latest_submission_id.fetch_add(1, Ordering::SeqCst);
+        self.reap_terminal_tasks();
+        let (had_active, active) = {
+            let mut tasks = self.tasks.lock().unwrap_or_else(|p| p.into_inner());
+            tasks.take_active()
+        };
+        if !had_active {
             return false;
         }
-        for (_, task) in tasks.drain() {
-            drop(task);
-        }
-        drop(tasks);
+        self.retire_tasks(active, true);
 
         self.update_state(models, |st| {
             st.status = MutationStatus::Idle;
@@ -674,10 +779,12 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
     }
 
     fn apply(&self, host: &mut dyn InboxDrainHost, msg: MutationInboxMsg<TOut>) {
-        self.tasks
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .remove(&msg.submission_id);
+        self.reap_terminal_tasks();
+        let task = {
+            let mut tasks = self.tasks.lock().unwrap_or_else(|p| p.into_inner());
+            tasks.take(msg.submission_id)
+        };
+        self.retire_tasks(task, false);
 
         if self.latest_submission_id.load(Ordering::SeqCst) != msg.submission_id {
             return;
@@ -686,6 +793,9 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
         let mut next_completion_token = 0;
         let mut next_success_token = 0;
         let applied = self.update_state(host.models_mut(), |st| {
+            if st.inflight != Some(msg.submission_id) {
+                return false;
+            }
             st.inflight = None;
             st.updated_at = Some(msg.finished_at);
             st.last_duration = Some(msg.duration);
@@ -704,14 +814,57 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
                     next_success_token = 0;
                 }
             }
+            true
         });
-        if applied.is_some() {
+        if applied == Some(true) {
             self.completion_token
                 .store(next_completion_token, Ordering::SeqCst);
             self.success_token
                 .store(next_success_token, Ordering::SeqCst);
             host.request_redraw(msg.window);
         }
+    }
+
+    fn finish_submission_start_failure(&self, submission_id: u64, applied: Option<bool>) {
+        let task = self
+            .tasks
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take(submission_id);
+        self.retire_tasks(task, true);
+        if applied == Some(true) {
+            self.completion_token.store(submission_id, Ordering::SeqCst);
+            self.success_token.store(0, Ordering::SeqCst);
+        }
+    }
+
+    fn retire_tasks(&self, tasks: impl IntoIterator<Item = BackgroundTask>, cancel: bool) {
+        let mut pending = Vec::new();
+        for task in tasks {
+            if cancel {
+                task.cancel();
+            }
+            if !task.is_finished() {
+                pending.push(task);
+            }
+        }
+        if pending.is_empty() {
+            return;
+        }
+        self.reap_terminal_tasks();
+        let mut tasks = self.tasks.lock().unwrap_or_else(|p| p.into_inner());
+        tasks.closing.extend(pending);
+    }
+
+    fn reap_terminal_tasks(&self) {
+        let terminal = {
+            let mut tasks = self.tasks.lock().unwrap_or_else(|p| p.into_inner());
+            tasks
+                .closing
+                .extract_if(.., |task| task.is_finished())
+                .collect::<Vec<_>>()
+        };
+        drop(terminal);
     }
 }
 
@@ -864,7 +1017,7 @@ pub mod ui {
         {
             let model = self.local_model(MutationState::<TIn, TOut>::default);
             let runtime = ensure_runtime(self.app, &model);
-            let spawner = self.app.global::<FutureSpawnerHandle>().cloned();
+            let spawner = self.app.global::<LegacyFutureSpawnerHandle>().cloned();
             MutationHandle::send(model, runtime, spawner, policy, move |token, input| {
                 Box::pin(submit(token, input))
             })
@@ -882,7 +1035,7 @@ pub mod ui {
         {
             let model = self.local_model(MutationState::<TIn, TOut>::default);
             let runtime = ensure_runtime(self.app, &model);
-            let spawner = self.app.global::<FutureSpawnerHandle>().cloned();
+            let spawner = self.app.global::<LegacyFutureSpawnerHandle>().cloned();
             MutationHandle::local(model, runtime, spawner, policy, move |token, input| {
                 Box::pin(submit(token, input))
             })
@@ -980,9 +1133,14 @@ pub mod ui {
 mod tests {
     use super::*;
     use fret_app::App;
-    use fret_executor::FutureSpawner;
+    use fret_executor::{
+        ExecutionStatus, FutureDrain, FutureDrainClaimed, FutureSpawnRejectReason,
+        FutureSpawnRejected, InboxConfig, LegacyFutureSpawner, LegacyLocalFutureDriver,
+        LegacySendFutureDriver,
+    };
     use fret_runtime::{DispatchPriority, Dispatcher, ExecCapabilities, Runnable};
     use pollster::block_on;
+    use std::cell::RefCell;
 
     fn drain_inboxes(app: &mut App, window: Option<AppWindowId>) -> bool {
         app.with_global_mut_untracked(InboxDrainRegistry::default, |registry, app| {
@@ -995,7 +1153,7 @@ mod tests {
         background: Mutex<Vec<Runnable>>,
     }
 
-    impl Dispatcher for TestDispatcher {
+    unsafe impl Dispatcher for TestDispatcher {
         fn dispatch_on_main_thread(&self, runnable: Runnable) {
             runnable();
         }
@@ -1027,14 +1185,80 @@ mod tests {
         }
     }
 
-    impl FutureSpawner for TestSpawner {
-        fn spawn_send(&self, fut: Pin<Box<dyn Future<Output = ()> + Send + 'static>>) {
-            self.send.lock().unwrap().push(fut);
+    impl LegacyFutureSpawner for TestSpawner {
+        fn spawn_send(
+            &self,
+            driver: LegacySendFutureDriver,
+        ) -> Result<(), FutureSpawnRejected<LegacySendFutureDriver>> {
+            self.send.lock().unwrap().push(driver);
+            Ok(())
         }
 
-        fn spawn_local(&self, fut: Pin<Box<dyn Future<Output = ()> + 'static>>) -> bool {
-            block_on(fut);
-            true
+        fn spawn_local(
+            &self,
+            driver: LegacyLocalFutureDriver,
+        ) -> Result<(), FutureSpawnRejected<LegacyLocalFutureDriver>> {
+            block_on(driver);
+            Ok(())
+        }
+
+        fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+            drop(self.drain_send());
+            Ok(Box::pin(std::future::ready(Ok(()))))
+        }
+    }
+
+    struct RejectSpawner;
+
+    impl LegacyFutureSpawner for RejectSpawner {
+        fn spawn_send(
+            &self,
+            driver: LegacySendFutureDriver,
+        ) -> Result<(), FutureSpawnRejected<LegacySendFutureDriver>> {
+            Err(FutureSpawnRejected::new(
+                FutureSpawnRejectReason::Unavailable,
+                driver,
+            ))
+        }
+
+        fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+            Ok(Box::pin(std::future::ready(Ok(()))))
+        }
+    }
+
+    thread_local! {
+        static REENTRANT_MUTATION_DRAIN: RefCell<Option<Box<dyn FnOnce()>>> = RefCell::new(None);
+    }
+
+    struct ReentrantLocalSpawner;
+
+    impl LegacyFutureSpawner for ReentrantLocalSpawner {
+        fn spawn_send(
+            &self,
+            driver: LegacySendFutureDriver,
+        ) -> Result<(), FutureSpawnRejected<LegacySendFutureDriver>> {
+            Err(FutureSpawnRejected::new(
+                FutureSpawnRejectReason::Unsupported,
+                driver,
+            ))
+        }
+
+        fn spawn_local(
+            &self,
+            driver: LegacyLocalFutureDriver,
+        ) -> Result<(), FutureSpawnRejected<LegacyLocalFutureDriver>> {
+            block_on(driver);
+            let drain = REENTRANT_MUTATION_DRAIN.with(|slot| {
+                slot.borrow_mut()
+                    .take()
+                    .expect("the test installs one reentrant mutation drain")
+            });
+            drain();
+            Ok(())
+        }
+
+        fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+            Ok(Box::pin(std::future::ready(Ok(()))))
         }
     }
 
@@ -1046,8 +1270,8 @@ mod tests {
         app.set_global::<DispatcherHandle>(dispatcher_handle);
 
         let spawner = Arc::new(TestSpawner::default());
-        let spawner_handle: FutureSpawnerHandle = spawner.clone();
-        app.set_global::<FutureSpawnerHandle>(spawner_handle.clone());
+        let spawner_handle: LegacyFutureSpawnerHandle = spawner.clone();
+        app.set_global::<LegacyFutureSpawnerHandle>(spawner_handle.clone());
 
         let state = app
             .models_mut()
@@ -1082,6 +1306,254 @@ mod tests {
     }
 
     #[test]
+    fn local_completion_drained_before_spawn_returns_does_not_leave_phantom_active_task() {
+        let mut app = App::new();
+        let dispatcher: DispatcherHandle = Arc::new(TestDispatcher::default());
+        app.set_global::<DispatcherHandle>(dispatcher.clone());
+        let spawner: LegacyFutureSpawnerHandle = Arc::new(ReentrantLocalSpawner);
+
+        let state = app
+            .models_mut()
+            .insert(MutationState::<u32, u32>::default());
+        let runtime = app
+            .with_global_mut_untracked(MutationRuntimeRegistry::default, |registry, app| {
+                registry.runtime_for(app, &state, dispatcher)
+            });
+        let mut host = App::new();
+        *host.models_mut() = app.models().clone();
+        let runtime_for_drain = runtime.clone();
+        REENTRANT_MUTATION_DRAIN.with(|slot| {
+            assert!(slot.borrow().is_none());
+            slot.replace(Some(Box::new(move || {
+                for message in runtime_for_drain.inbox.drain() {
+                    runtime_for_drain.apply(&mut host, message);
+                }
+            })));
+        });
+
+        let handle = MutationHandle::local(
+            state.clone(),
+            MutationRuntimeHandle::Ready(runtime.clone()),
+            Some(spawner),
+            MutationPolicy::default(),
+            |_token, input| Box::pin(async move { Ok(*input + 1) }),
+        );
+        assert!(handle.submit(app.models_mut(), AppWindowId::default(), 41));
+
+        let state = state.read_ref(&app, Clone::clone).unwrap();
+        assert_eq!(state.status, MutationStatus::Success);
+        assert_eq!(state.data.as_deref().copied(), Some(42));
+        assert!(state.inflight.is_none());
+        assert!(handle.success_token().is_some());
+        let tasks = runtime
+            .tasks
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        assert!(tasks.active.is_empty());
+        assert!(tasks.closing.is_empty());
+    }
+
+    #[test]
+    fn stale_completion_flood_cannot_evict_the_latest_winner() {
+        let mut app = App::new();
+        let dispatcher = Arc::new(TestDispatcher::default());
+        let dispatcher_handle: DispatcherHandle = dispatcher.clone();
+        app.set_global::<DispatcherHandle>(dispatcher_handle);
+
+        let spawner = Arc::new(TestSpawner::default());
+        let spawner_handle: LegacyFutureSpawnerHandle = spawner.clone();
+        app.set_global::<LegacyFutureSpawnerHandle>(spawner_handle.clone());
+
+        let state = app
+            .models_mut()
+            .insert(MutationState::<usize, usize>::default());
+        let runtime = MutationRuntimeHandle::Ready(
+            app.with_global_mut_untracked(MutationRuntimeRegistry::default, |registry, app| {
+                registry.runtime_for(app, &state, dispatcher)
+            }),
+        );
+        let handle = MutationHandle::send(
+            state.clone(),
+            runtime,
+            Some(spawner_handle),
+            MutationPolicy {
+                concurrency: MutationConcurrencyPolicy::AllowParallelLatestWins,
+                ..MutationPolicy::default()
+            },
+            |_token, input| Box::pin(async move { Ok(*input) }),
+        );
+
+        let completion_count = InboxConfig::default().capacity + 1;
+        for value in 1..=completion_count {
+            assert!(handle.submit(app.models_mut(), AppWindowId::default(), value));
+        }
+
+        let mut futures = spawner.drain_send();
+        assert_eq!(futures.len(), completion_count);
+        block_on(
+            futures
+                .pop()
+                .expect("the latest mutation future must exist"),
+        );
+        for future in futures {
+            block_on(future);
+        }
+        assert!(drain_inboxes(&mut app, Some(AppWindowId::default())));
+
+        let mutation = state.read_ref(&app, Clone::clone).unwrap();
+        assert_eq!(mutation.status, MutationStatus::Success);
+        assert_eq!(mutation.data.as_deref().copied(), Some(completion_count));
+        assert!(mutation.inflight.is_none());
+    }
+
+    #[test]
+    fn rejected_send_spawn_transitions_to_terminal_error() {
+        let mut app = App::new();
+        let dispatcher = Arc::new(TestDispatcher::default());
+        let dispatcher_handle: DispatcherHandle = dispatcher.clone();
+        app.set_global::<DispatcherHandle>(dispatcher_handle);
+
+        let spawner_handle: LegacyFutureSpawnerHandle = Arc::new(RejectSpawner);
+        app.set_global::<LegacyFutureSpawnerHandle>(spawner_handle.clone());
+        let state = app
+            .models_mut()
+            .insert(MutationState::<u32, u32>::default());
+        let runtime = MutationRuntimeHandle::Ready(
+            app.with_global_mut_untracked(MutationRuntimeRegistry::default, |registry, app| {
+                registry.runtime_for(app, &state, dispatcher)
+            }),
+        );
+        let handle = MutationHandle::send(
+            state.clone(),
+            runtime,
+            Some(spawner_handle),
+            MutationPolicy::default(),
+            |_token, input| Box::pin(async move { Ok(*input + 1) }),
+        );
+
+        assert!(handle.submit(app.models_mut(), AppWindowId::default(), 41));
+
+        let state = state.read_ref(&app, Clone::clone).unwrap();
+        assert_eq!(state.status, MutationStatus::Error);
+        assert!(state.inflight.is_none());
+        assert!(state.error.is_some());
+    }
+
+    #[test]
+    fn queued_completion_cannot_revive_cancelled_mutation() {
+        let mut app = App::new();
+        let dispatcher = Arc::new(TestDispatcher::default());
+        let dispatcher_handle: DispatcherHandle = dispatcher.clone();
+        app.set_global::<DispatcherHandle>(dispatcher_handle);
+
+        let spawner = Arc::new(TestSpawner::default());
+        let spawner_handle: LegacyFutureSpawnerHandle = spawner.clone();
+        app.set_global::<LegacyFutureSpawnerHandle>(spawner_handle.clone());
+        let state = app
+            .models_mut()
+            .insert(MutationState::<u32, u32>::default());
+        let runtime = MutationRuntimeHandle::Ready(
+            app.with_global_mut_untracked(MutationRuntimeRegistry::default, |registry, app| {
+                registry.runtime_for(app, &state, dispatcher)
+            }),
+        );
+        let handle = MutationHandle::send(
+            state.clone(),
+            runtime,
+            Some(spawner_handle),
+            MutationPolicy::default(),
+            |_token, input| Box::pin(async move { Ok(*input + 1) }),
+        );
+
+        assert!(handle.submit(app.models_mut(), AppWindowId::default(), 41));
+        for future in spawner.drain_send() {
+            block_on(future);
+        }
+        assert!(handle.cancel(app.models_mut()));
+
+        let cancelled = state.read_ref(&app, Clone::clone).unwrap();
+        assert_eq!(cancelled.status, MutationStatus::Idle);
+        assert!(cancelled.inflight.is_none());
+
+        assert!(drain_inboxes(&mut app, Some(AppWindowId::default())));
+        let after_drain = state.read_ref(&app, Clone::clone).unwrap();
+        assert_eq!(after_drain.status, MutationStatus::Idle);
+        assert!(after_drain.inflight.is_none());
+        assert!(after_drain.data.is_none());
+    }
+
+    #[test]
+    fn cancel_inflight_retains_replaced_task_until_terminal() {
+        let mut app = App::new();
+        let dispatcher = Arc::new(TestDispatcher::default());
+        let dispatcher_handle: DispatcherHandle = dispatcher.clone();
+        app.set_global::<DispatcherHandle>(dispatcher_handle);
+
+        let spawner = Arc::new(TestSpawner::default());
+        let spawner_handle: LegacyFutureSpawnerHandle = spawner.clone();
+        app.set_global::<LegacyFutureSpawnerHandle>(spawner_handle.clone());
+
+        let state = app
+            .models_mut()
+            .insert(MutationState::<u32, u32>::default());
+        let runtime = app
+            .with_global_mut_untracked(MutationRuntimeRegistry::default, |registry, app| {
+                registry.runtime_for(app, &state, dispatcher.clone())
+            });
+        let handle = MutationHandle::send(
+            state.clone(),
+            MutationRuntimeHandle::Ready(runtime.clone()),
+            Some(spawner_handle),
+            MutationPolicy::default(),
+            |_token, input| Box::pin(async move { Ok(*input + 10) }),
+        );
+
+        assert!(handle.submit(app.models_mut(), AppWindowId::default(), 1));
+        assert!(handle.submit(app.models_mut(), AppWindowId::default(), 2));
+
+        {
+            let tasks = runtime
+                .tasks
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            assert_eq!(tasks.active.len(), 1);
+            assert_eq!(tasks.closing.len(), 1);
+            assert_eq!(
+                tasks.closing[0].status(),
+                ExecutionStatus::CancellationRequested
+            );
+        }
+
+        let futures = spawner.drain_send();
+        assert_eq!(futures.len(), 2);
+        for future in futures {
+            block_on(future);
+        }
+
+        {
+            let tasks = runtime
+                .tasks
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            assert_eq!(tasks.active.len(), 1);
+            assert_eq!(tasks.closing.len(), 1);
+            assert!(tasks.closing[0].is_finished());
+        }
+
+        assert!(drain_inboxes(&mut app, Some(AppWindowId::default())));
+
+        let mutation = state.read_ref(&app, |state| state.clone()).unwrap();
+        assert_eq!(mutation.status, MutationStatus::Success);
+        assert_eq!(mutation.data.as_deref().copied(), Some(12));
+        let tasks = runtime
+            .tasks
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        assert!(tasks.active.is_empty());
+        assert!(tasks.closing.is_empty());
+    }
+
+    #[test]
     fn retry_last_replays_previous_input_explicitly() {
         let mut app = App::new();
         let dispatcher = Arc::new(TestDispatcher::default());
@@ -1089,8 +1561,8 @@ mod tests {
         app.set_global::<DispatcherHandle>(dispatcher_handle);
 
         let spawner = Arc::new(TestSpawner::default());
-        let spawner_handle: FutureSpawnerHandle = spawner.clone();
-        app.set_global::<FutureSpawnerHandle>(spawner_handle.clone());
+        let spawner_handle: LegacyFutureSpawnerHandle = spawner.clone();
+        app.set_global::<LegacyFutureSpawnerHandle>(spawner_handle.clone());
 
         let attempts = Arc::new(Mutex::new(Vec::<u32>::new()));
         let attempts_for_submit = attempts.clone();
@@ -1162,8 +1634,8 @@ mod tests {
         app.set_global::<DispatcherHandle>(dispatcher_handle);
 
         let spawner = Arc::new(TestSpawner::default());
-        let spawner_handle: FutureSpawnerHandle = spawner.clone();
-        app.set_global::<FutureSpawnerHandle>(spawner_handle.clone());
+        let spawner_handle: LegacyFutureSpawnerHandle = spawner.clone();
+        app.set_global::<LegacyFutureSpawnerHandle>(spawner_handle.clone());
 
         let state = app
             .models_mut()
@@ -1235,8 +1707,8 @@ mod tests {
         app.set_global::<DispatcherHandle>(dispatcher_handle);
 
         let spawner = Arc::new(TestSpawner::default());
-        let spawner_handle: FutureSpawnerHandle = spawner.clone();
-        app.set_global::<FutureSpawnerHandle>(spawner_handle.clone());
+        let spawner_handle: LegacyFutureSpawnerHandle = spawner.clone();
+        app.set_global::<LegacyFutureSpawnerHandle>(spawner_handle.clone());
 
         let state = app
             .models_mut()

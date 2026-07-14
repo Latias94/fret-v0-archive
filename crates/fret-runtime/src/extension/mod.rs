@@ -29,3 +29,4 @@ pub use registrar::{
     Extension, ExtensionRegistrar, ExtensionStageError, RejectedResourceContribution,
 };
 pub use scope::ExtensionScopeTarget;
+pub use transaction::ExtensionTransaction;

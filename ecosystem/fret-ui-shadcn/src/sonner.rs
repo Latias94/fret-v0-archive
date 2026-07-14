@@ -1,25 +1,13 @@
-#[cfg(feature = "executor-integration")]
-use std::pin::Pin;
 use std::sync::Arc;
-#[cfg(feature = "executor-integration")]
-use std::task::{Context, Poll, Waker};
 use std::time::Duration;
-#[cfg(feature = "executor-integration")]
-use std::{fmt, future::Future};
 
 use fret_core::AppWindowId;
 use fret_core::Px;
-#[cfg(feature = "executor-integration")]
-use fret_executor::FutureSpawnerHandle;
 use fret_icons::IconId;
-#[cfg(feature = "executor-integration")]
-use fret_runtime::DispatcherHandle;
 use fret_runtime::{CommandId, Model};
 use fret_ui::action::UiActionHost;
 use fret_ui::element::{AnyElement, LayoutStyle, Length, SpacerProps};
 use fret_ui::{ElementContext, UiHost};
-#[cfg(feature = "executor-integration")]
-use fret_ui_kit::ToastAsyncQueueHandle;
 use fret_ui_kit::{OverlayController, OverlayRequest, ToastStore};
 
 pub use fret_ui_kit::{
@@ -390,12 +378,6 @@ impl Toaster {
 #[derive(Clone)]
 pub struct Sonner {
     store: Model<ToastStore>,
-    #[cfg(feature = "executor-integration")]
-    async_queue: ToastAsyncQueueHandle,
-    #[cfg(feature = "executor-integration")]
-    dispatcher: Option<DispatcherHandle>,
-    #[cfg(feature = "executor-integration")]
-    spawner: Option<FutureSpawnerHandle>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -502,15 +484,6 @@ impl std::fmt::Debug for Sonner {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut debug = f.debug_struct("Sonner");
         debug.field("store", &"<model>");
-        #[cfg(feature = "executor-integration")]
-        {
-            debug.field("async_queue", &"<queue>");
-            debug.field(
-                "dispatcher",
-                &self.dispatcher.as_ref().map(|_| "<dispatcher>"),
-            );
-            debug.field("spawner", &self.spawner.as_ref().map(|_| "<spawner>"));
-        }
         debug.finish()
     }
 }
@@ -519,12 +492,6 @@ impl Sonner {
     pub fn global<H: UiHost>(app: &mut H) -> Self {
         Self {
             store: OverlayController::toast_store(app),
-            #[cfg(feature = "executor-integration")]
-            async_queue: fret_ui_kit::toast_async_queue(app),
-            #[cfg(feature = "executor-integration")]
-            dispatcher: app.global::<DispatcherHandle>().cloned(),
-            #[cfg(feature = "executor-integration")]
-            spawner: app.global::<FutureSpawnerHandle>().cloned(),
         }
     }
 
@@ -868,208 +835,6 @@ impl Sonner {
             id,
         }
     }
-
-    /// Runs an async task and updates the toast when it resolves/rejects, mirroring Sonner's
-    /// `toast.promise(...)` surface on the web.
-    ///
-    /// Notes:
-    /// - This requires installing a `FutureSpawnerHandle` as a global.
-    /// - Completion is applied via a queue drained during the window overlays render pass.
-    /// - This is recipe-owned feedback chrome, not an app-owned mutation state machine. If the
-    ///   task owns domain state, query invalidation, or reusable retry/completion semantics, keep
-    ///   that lifecycle on `fret-mutation` and use Sonner only to mirror status into toast UI.
-    #[cfg(feature = "executor-integration")]
-    pub fn toast_promise_async<T, E, Fut>(
-        &self,
-        host: &mut dyn UiActionHost,
-        window: AppWindowId,
-        loading: impl Into<Arc<str>>,
-        promise: impl FnOnce() -> Fut + Send + 'static,
-        options: ToastPromiseAsyncOptions<T, E>,
-    ) -> ToastId
-    where
-        T: Send + 'static,
-        E: Send + 'static,
-        Fut: Future<Output = Result<T, E>> + Send + 'static,
-    {
-        self.toast_promise_async_with(
-            host,
-            window,
-            ToastRequest::new(loading)
-                .variant(ToastVariant::Loading)
-                .duration(None),
-            promise,
-            options,
-        )
-    }
-
-    #[cfg(feature = "executor-integration")]
-    pub fn toast_promise_async_with<T, E, Fut>(
-        &self,
-        host: &mut dyn UiActionHost,
-        window: AppWindowId,
-        loading: ToastRequest,
-        promise: impl FnOnce() -> Fut + Send + 'static,
-        options: ToastPromiseAsyncOptions<T, E>,
-    ) -> ToastId
-    where
-        T: Send + 'static,
-        E: Send + 'static,
-        Fut: Future<Output = Result<T, E>> + Send + 'static,
-    {
-        self.toast_promise_async_handle_with(host, window, Some(loading), promise, options)
-            .id()
-            .unwrap_or(ToastId(0))
-    }
-
-    /// Runs an async task and returns a handle that can be awaited via `.unwrap()`.
-    ///
-    /// This is the closest Rust analogue to Sonner's `toast.promise(...).unwrap()` pattern.
-    /// The returned handle:
-    /// - always provides an awaitable `unwrap()` future (even if no toast is shown),
-    /// - optionally provides a `ToastId` when a loading toast is created.
-    ///
-    /// If `loading` is `None`, no loading toast is shown and the handle's `id()` is `None` (matching
-    /// Sonner's behavior where `toast.promise(promise, { success/error })` can return `{ unwrap }`
-    /// without an id when no `loading` toast exists).
-    ///
-    /// This helper still remains a toast-feedback surface. It should not replace app-owned
-    /// mutation state when the underlying operation needs stable domain lifecycle ownership.
-    #[cfg(feature = "executor-integration")]
-    pub fn toast_promise_async_handle_with<T, E, Fut>(
-        &self,
-        host: &mut dyn UiActionHost,
-        window: AppWindowId,
-        loading: Option<ToastRequest>,
-        promise: impl FnOnce() -> Fut + Send + 'static,
-        options: ToastPromiseAsyncOptions<T, E>,
-    ) -> ToastPromiseHandle<T, E>
-    where
-        T: Send + 'static,
-        E: Send + 'static,
-        Fut: Future<Output = Result<T, E>> + Send + 'static,
-    {
-        let loading_description = options.description_static.clone();
-        let id = loading.map(|loading| {
-            let mut req = loading
-                .variant(ToastVariant::Loading)
-                .duration(None)
-                .promise(true);
-            if let Some(desc) = loading_description {
-                req = req.description(desc);
-            }
-            self.toast(host, window, req)
-        });
-
-        let shared = Arc::new(ToastPromiseShared::<T, E>::default());
-        let handle = ToastPromiseHandle {
-            id,
-            shared: shared.clone(),
-        };
-
-        let Some(spawner) = self.spawner.clone() else {
-            shared.complete(Err(
-                ToastPromiseUnwrapError::MissingFutureSpawnerHandleGlobal,
-            ));
-            if let Some(id) = id {
-                let _ = self.toast_update(
-                    host,
-                    window,
-                    id,
-                    ToastRequest::new("missing FutureSpawnerHandle global")
-                        .variant(ToastVariant::Error),
-                );
-            }
-            return handle;
-        };
-        let Some(dispatcher) = self.dispatcher.clone() else {
-            shared.complete(Err(ToastPromiseUnwrapError::MissingDispatcherHandleGlobal));
-            if let Some(id) = id {
-                let _ = self.toast_update(
-                    host,
-                    window,
-                    id,
-                    ToastRequest::new("missing DispatcherHandle global")
-                        .variant(ToastVariant::Error),
-                );
-            }
-            return handle;
-        };
-
-        let queue = self.async_queue.clone();
-        let success = options.success.clone();
-        let error = options.error.clone();
-        let finally = options.finally.clone();
-        let description_static = options.description_static.clone();
-        let description_success = options.description_success.clone();
-        let description_error = options.description_error.clone();
-
-        spawner.spawn_send(Box::pin(async move {
-            let fut = promise();
-            let result = fut.await;
-
-            match result {
-                Ok(value) => {
-                    let desc = description_success
-                        .as_ref()
-                        .map(|f| (f)(&value))
-                        .or_else(|| description_static.clone());
-
-                    if let Some(success) = success {
-                        let mut req = (success)(&value);
-                        if matches!(req.variant, None | Some(ToastVariant::Default)) {
-                            req = req.variant(ToastVariant::Success);
-                        }
-                        if let Some(desc) = desc {
-                            req = req.description(desc);
-                        }
-                        if let Some(id) = id {
-                            queue.upsert(window, req.id(id));
-                        } else {
-                            queue.upsert(window, req);
-                        }
-                    } else if let Some(id) = id {
-                        queue.dismiss(window, id);
-                    }
-
-                    shared.complete(Ok(value));
-                }
-                Err(err) => {
-                    let desc = description_error
-                        .as_ref()
-                        .map(|f| (f)(&err))
-                        .or_else(|| description_static.clone());
-
-                    if let Some(error) = error {
-                        let mut req = (error)(&err);
-                        if matches!(req.variant, None | Some(ToastVariant::Default)) {
-                            req = req.variant(ToastVariant::Error);
-                        }
-                        if let Some(desc) = desc {
-                            req = req.description(desc);
-                        }
-                        if let Some(id) = id {
-                            queue.upsert(window, req.id(id));
-                        } else {
-                            queue.upsert(window, req);
-                        }
-                    } else if let Some(id) = id {
-                        queue.dismiss(window, id);
-                    }
-
-                    shared.complete(Err(ToastPromiseUnwrapError::Rejected(err)));
-                }
-            }
-
-            if let Some(finally) = finally {
-                finally();
-            }
-
-            dispatcher.wake(Some(window));
-        }));
-
-        handle
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -1142,214 +907,6 @@ impl ToastPromise {
     }
 }
 
-#[cfg(feature = "executor-integration")]
-#[derive(Clone)]
-pub struct ToastPromiseAsyncOptions<T, E> {
-    success: Option<Arc<dyn Fn(&T) -> ToastRequest + Send + Sync + 'static>>,
-    error: Option<Arc<dyn Fn(&E) -> ToastRequest + Send + Sync + 'static>>,
-    finally: Option<Arc<dyn Fn() + Send + Sync + 'static>>,
-    description_static: Option<Arc<str>>,
-    description_success: Option<Arc<dyn Fn(&T) -> Arc<str> + Send + Sync + 'static>>,
-    description_error: Option<Arc<dyn Fn(&E) -> Arc<str> + Send + Sync + 'static>>,
-}
-
-#[cfg(feature = "executor-integration")]
-impl<T, E> fmt::Debug for ToastPromiseAsyncOptions<T, E> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ToastPromiseAsyncOptions")
-            .field("success", &self.success.as_ref().map(|_| "<fn>"))
-            .field("error", &self.error.as_ref().map(|_| "<fn>"))
-            .field("finally", &self.finally.as_ref().map(|_| "<fn>"))
-            .field(
-                "description_static",
-                &self.description_static.as_ref().map(|_| "<str>"),
-            )
-            .field(
-                "description_success",
-                &self.description_success.as_ref().map(|_| "<fn>"),
-            )
-            .field(
-                "description_error",
-                &self.description_error.as_ref().map(|_| "<fn>"),
-            )
-            .finish()
-    }
-}
-
-#[cfg(feature = "executor-integration")]
-impl<T, E> Default for ToastPromiseAsyncOptions<T, E> {
-    fn default() -> Self {
-        Self {
-            success: None,
-            error: None,
-            finally: None,
-            description_static: None,
-            description_success: None,
-            description_error: None,
-        }
-    }
-}
-
-#[cfg(feature = "executor-integration")]
-impl<T, E> ToastPromiseAsyncOptions<T, E> {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn success_message(mut self, title: impl Into<Arc<str>>) -> Self {
-        let title = title.into();
-        self.success = Some(Arc::new(move |_value| {
-            ToastRequest::new(title.clone()).variant(ToastVariant::Success)
-        }));
-        self
-    }
-
-    pub fn error_message(mut self, title: impl Into<Arc<str>>) -> Self {
-        let title = title.into();
-        self.error = Some(Arc::new(move |_err| {
-            ToastRequest::new(title.clone()).variant(ToastVariant::Error)
-        }));
-        self
-    }
-
-    pub fn success_with(mut self, f: impl Fn(&T) -> ToastRequest + Send + Sync + 'static) -> Self {
-        self.success = Some(Arc::new(f));
-        self
-    }
-
-    pub fn error_with(mut self, f: impl Fn(&E) -> ToastRequest + Send + Sync + 'static) -> Self {
-        self.error = Some(Arc::new(f));
-        self
-    }
-
-    pub fn finally(mut self, f: impl Fn() + Send + Sync + 'static) -> Self {
-        self.finally = Some(Arc::new(f));
-        self
-    }
-
-    /// Sets a static description, mirroring Sonner's `description: "..."` option.
-    ///
-    /// This description is applied to:
-    /// - the loading toast (if present),
-    /// - the success/error toast updates (when a success/error handler is configured).
-    pub fn description_message(mut self, description: impl Into<Arc<str>>) -> Self {
-        self.description_static = Some(description.into());
-        self
-    }
-
-    /// Sets a description computed from the resolved promise value.
-    pub fn description_success_with(
-        mut self,
-        f: impl Fn(&T) -> Arc<str> + Send + Sync + 'static,
-    ) -> Self {
-        self.description_success = Some(Arc::new(f));
-        self
-    }
-
-    /// Sets a description computed from the rejected promise value.
-    pub fn description_error_with(
-        mut self,
-        f: impl Fn(&E) -> Arc<str> + Send + Sync + 'static,
-    ) -> Self {
-        self.description_error = Some(Arc::new(f));
-        self
-    }
-}
-
-#[cfg(feature = "executor-integration")]
-#[derive(Debug, Clone)]
-pub enum ToastPromiseUnwrapError<E> {
-    MissingFutureSpawnerHandleGlobal,
-    MissingDispatcherHandleGlobal,
-    Rejected(E),
-}
-
-#[cfg(feature = "executor-integration")]
-struct ToastPromiseShared<T, E> {
-    state: std::sync::Mutex<ToastPromiseSharedState<T, E>>,
-}
-
-#[cfg(feature = "executor-integration")]
-struct ToastPromiseSharedState<T, E> {
-    result: Option<Result<T, ToastPromiseUnwrapError<E>>>,
-    waker: Option<Waker>,
-}
-
-#[cfg(feature = "executor-integration")]
-impl<T, E> Default for ToastPromiseShared<T, E> {
-    fn default() -> Self {
-        Self {
-            state: std::sync::Mutex::new(ToastPromiseSharedState {
-                result: None,
-                waker: None,
-            }),
-        }
-    }
-}
-
-#[cfg(feature = "executor-integration")]
-impl<T, E> ToastPromiseShared<T, E> {
-    fn complete(&self, result: Result<T, ToastPromiseUnwrapError<E>>) {
-        let waker = {
-            let mut guard = self.state.lock().unwrap_or_else(|p| p.into_inner());
-            guard.result = Some(result);
-            guard.waker.take()
-        };
-        if let Some(waker) = waker {
-            waker.wake();
-        }
-    }
-}
-
-#[cfg(feature = "executor-integration")]
-#[derive(Clone)]
-pub struct ToastPromiseHandle<T, E> {
-    id: Option<ToastId>,
-    shared: Arc<ToastPromiseShared<T, E>>,
-}
-
-#[cfg(feature = "executor-integration")]
-impl<T, E> fmt::Debug for ToastPromiseHandle<T, E> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ToastPromiseHandle")
-            .field("id", &self.id)
-            .finish()
-    }
-}
-
-#[cfg(feature = "executor-integration")]
-impl<T, E> ToastPromiseHandle<T, E> {
-    pub fn id(&self) -> Option<ToastId> {
-        self.id
-    }
-
-    pub fn unwrap(self) -> ToastPromiseUnwrap<T, E> {
-        ToastPromiseUnwrap {
-            shared: self.shared,
-        }
-    }
-}
-
-#[cfg(feature = "executor-integration")]
-pub struct ToastPromiseUnwrap<T, E> {
-    shared: Arc<ToastPromiseShared<T, E>>,
-}
-
-#[cfg(feature = "executor-integration")]
-impl<T, E> Future for ToastPromiseUnwrap<T, E> {
-    type Output = Result<T, ToastPromiseUnwrapError<E>>;
-
-    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        let mut guard = self.shared.state.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(result) = guard.result.take() {
-            return Poll::Ready(result);
-        }
-
-        guard.waker = Some(cx.waker().clone());
-        Poll::Pending
-    }
-}
-
 fn base_message_request(title: Arc<str>, variant: ToastVariant) -> ToastRequest {
     ToastRequest::new(title).variant(variant)
 }
@@ -1383,33 +940,11 @@ fn apply_toast_message_options(
 mod tests {
     use super::*;
     use std::sync::Arc;
-    #[cfg(feature = "executor-integration")]
-    use std::task::{RawWaker, RawWakerVTable};
 
-    #[cfg(feature = "executor-integration")]
-    use fret_executor::{FutureSpawner, FutureSpawnerHandle};
     use fret_runtime::FrameId;
-    #[cfg(feature = "executor-integration")]
-    use fret_runtime::{
-        DispatchPriority, Dispatcher, DispatcherHandle, ExecCapabilities, Runnable,
-    };
     use fret_ui::action::UiActionHostAdapter;
     use fret_ui::element::ElementKind;
     use fret_ui::tree::UiTree;
-
-    #[cfg(feature = "executor-integration")]
-    fn noop_waker() -> Waker {
-        unsafe fn clone(_: *const ()) -> RawWaker {
-            RawWaker::new(std::ptr::null(), &VTABLE)
-        }
-        unsafe fn wake(_: *const ()) {}
-        unsafe fn wake_by_ref(_: *const ()) {}
-        unsafe fn drop(_: *const ()) {}
-
-        static VTABLE: RawWakerVTable = RawWakerVTable::new(clone, wake, wake_by_ref, drop);
-
-        unsafe { Waker::from_raw(RawWaker::new(std::ptr::null(), &VTABLE)) }
-    }
 
     #[derive(Default)]
     struct FakeServices;
@@ -1574,125 +1109,6 @@ mod tests {
         assert!(
             toaster.icons.loading.is_none(),
             "loading icon should stay renderer-owned so it can animate"
-        );
-    }
-
-    #[test]
-    #[cfg(feature = "executor-integration")]
-    fn toast_promise_handle_unwrap_reports_missing_spawner() {
-        let window = AppWindowId::default();
-        let mut app = fret_app::App::new();
-        let sonner = Sonner::global(&mut app);
-
-        let mut host = UiActionHostAdapter { app: &mut app };
-        let handle = sonner.toast_promise_async_handle_with(
-            &mut host,
-            window,
-            None,
-            || async { Ok::<u8, u8>(123) },
-            ToastPromiseAsyncOptions::new(),
-        );
-
-        let mut fut = Box::pin(handle.unwrap());
-        let waker = noop_waker();
-        let mut cx = Context::from_waker(&waker);
-        let poll = fut.as_mut().poll(&mut cx);
-        assert!(
-            matches!(
-                poll,
-                Poll::Ready(Err(
-                    ToastPromiseUnwrapError::MissingFutureSpawnerHandleGlobal
-                ))
-            ),
-            "expected MissingFutureSpawnerHandleGlobal, got {poll:?}"
-        );
-    }
-
-    #[test]
-    #[cfg(feature = "executor-integration")]
-    fn toast_promise_handle_unwrap_reports_missing_dispatcher() {
-        struct NoopSpawner;
-        impl FutureSpawner for NoopSpawner {
-            fn spawn_send(&self, _fut: Pin<Box<dyn Future<Output = ()> + Send + 'static>>) {}
-        }
-
-        let window = AppWindowId::default();
-        let mut app = fret_app::App::new();
-        let spawner: FutureSpawnerHandle = Arc::new(NoopSpawner);
-        app.set_global::<FutureSpawnerHandle>(spawner);
-
-        let sonner = Sonner::global(&mut app);
-        let mut host = UiActionHostAdapter { app: &mut app };
-        let handle = sonner.toast_promise_async_handle_with(
-            &mut host,
-            window,
-            None,
-            || async { Ok::<u8, u8>(123) },
-            ToastPromiseAsyncOptions::new(),
-        );
-
-        let mut fut = Box::pin(handle.unwrap());
-        let waker = noop_waker();
-        let mut cx = Context::from_waker(&waker);
-        let poll = fut.as_mut().poll(&mut cx);
-        assert!(
-            matches!(
-                poll,
-                Poll::Ready(Err(ToastPromiseUnwrapError::MissingDispatcherHandleGlobal))
-            ),
-            "expected MissingDispatcherHandleGlobal, got {poll:?}"
-        );
-    }
-
-    #[test]
-    #[cfg(feature = "executor-integration")]
-    fn toast_promise_handle_unwrap_resolves_ok_when_spawner_and_dispatcher_present() {
-        struct InlineSpawner;
-        impl FutureSpawner for InlineSpawner {
-            fn spawn_send(&self, mut fut: Pin<Box<dyn Future<Output = ()> + Send + 'static>>) {
-                let waker = noop_waker();
-                let mut cx = Context::from_waker(&waker);
-                let poll = fut.as_mut().poll(&mut cx);
-                assert!(matches!(poll, Poll::Ready(())));
-            }
-        }
-
-        #[derive(Default)]
-        struct NoopDispatcher;
-        impl Dispatcher for NoopDispatcher {
-            fn dispatch_on_main_thread(&self, _task: Runnable) {}
-            fn dispatch_background(&self, _task: Runnable, _priority: DispatchPriority) {}
-            fn dispatch_after(&self, _delay: Duration, _task: Runnable) {}
-            fn wake(&self, _window: Option<AppWindowId>) {}
-            fn exec_capabilities(&self) -> ExecCapabilities {
-                ExecCapabilities::default()
-            }
-        }
-
-        let window = AppWindowId::default();
-        let mut app = fret_app::App::new();
-        let spawner: FutureSpawnerHandle = Arc::new(InlineSpawner);
-        let dispatcher: DispatcherHandle = Arc::new(NoopDispatcher);
-        app.set_global::<FutureSpawnerHandle>(spawner);
-        app.set_global::<DispatcherHandle>(dispatcher);
-
-        let sonner = Sonner::global(&mut app);
-        let mut host = UiActionHostAdapter { app: &mut app };
-        let handle = sonner.toast_promise_async_handle_with(
-            &mut host,
-            window,
-            None,
-            || async { Ok::<u8, u8>(7) },
-            ToastPromiseAsyncOptions::new(),
-        );
-
-        let mut fut = Box::pin(handle.unwrap());
-        let waker = noop_waker();
-        let mut cx = Context::from_waker(&waker);
-        let poll = Future::poll(fut.as_mut(), &mut cx);
-        assert!(
-            matches!(poll, Poll::Ready(Ok(7))),
-            "expected Ok(7), got {poll:?}"
         );
     }
 

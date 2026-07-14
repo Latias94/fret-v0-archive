@@ -1,15 +1,14 @@
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use fret::app::RenderContextAccess as _;
 use fret::app::prelude::*;
 use fret::query::{
-    CancellationToken, FutureSpawner, FutureSpawnerHandle, QueryError, QueryKey, QueryPolicy,
+    CancellationToken, LegacyFutureSpawnerHandle, QueryError, QueryKey, QueryPolicy,
     QueryRetryPolicy,
 };
 use fret::style::{Color, ColorRef, Space, ThemeSnapshot};
 use fret::time::{Duration, Instant};
+use fret_executor::TokioSpawner;
 
 mod act {
     fret::actions!([
@@ -74,15 +73,6 @@ struct TokioRuntimeGlobal {
     _rt: Arc<tokio::runtime::Runtime>,
 }
 
-#[derive(Clone)]
-struct TokioHandleSpawner(tokio::runtime::Handle);
-
-impl FutureSpawner for TokioHandleSpawner {
-    fn spawn_send(&self, fut: Pin<Box<dyn Future<Output = ()> + Send + 'static>>) {
-        let _ = self.0.spawn(fut);
-    }
-}
-
 fn install_tokio_spawner(app: &mut App) {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_time()
@@ -90,8 +80,8 @@ fn install_tokio_spawner(app: &mut App) {
         .expect("failed to build tokio runtime");
     let rt = Arc::new(rt);
 
-    let spawner: FutureSpawnerHandle = Arc::new(TokioHandleSpawner(rt.handle().clone()));
-    app.set_global::<FutureSpawnerHandle>(spawner);
+    let spawner: LegacyFutureSpawnerHandle = Arc::new(TokioSpawner::new(rt.handle().clone()));
+    app.set_global::<LegacyFutureSpawnerHandle>(spawner);
     app.set_global::<TokioRuntimeGlobal>(TokioRuntimeGlobal { _rt: rt });
 }
 
@@ -224,7 +214,7 @@ impl View for QueryAsyncTokioDemoView {
                 shadcn::card_header(|cx| {
                     ui::children![cx;
                         shadcn::card_title("Async query demo (Tokio)"),
-                        shadcn::card_description("use_query_async + FutureSpawnerHandle"),
+                        shadcn::card_description("use_query_async + LegacyFutureSpawnerHandle"),
                         status_row,
                     ]
                 }),

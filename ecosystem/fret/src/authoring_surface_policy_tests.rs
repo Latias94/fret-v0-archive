@@ -2272,7 +2272,10 @@ fn public_surface_exposes_explicit_state_modules() {
     assert!(public_surface.contains("pub use fret_selector::ui::DepsBuilder;"));
     assert!(!public_surface.contains("pub use fret_selector::ui::*;"));
     assert!(public_surface.contains("pub use fret_query::{"));
-    assert!(public_surface.contains("CancellationToken, FutureSpawner, FutureSpawnerHandle"));
+    assert!(
+        public_surface
+            .contains("CancellationToken, LegacyFutureSpawner, LegacyFutureSpawnerHandle")
+    );
     assert!(
         public_surface.contains("QueryError, QueryErrorKind, QueryHandle, QueryKey, QueryPolicy")
     );

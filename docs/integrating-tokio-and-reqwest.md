@@ -35,8 +35,10 @@ If you want polling, drive it explicitly (e.g. a timer that calls `invalidate*` 
 
 ## 1) Install a future spawner global
 
-Async query fetch requires a `FutureSpawnerHandle` global. This lets `fret-query` spawn futures
-without taking a dependency on any particular runtime.
+The current query adapter requires a `LegacyFutureSpawnerHandle` global. The `Legacy` name is
+intentional: this is the quarantined raw-future bridge until Query and Mutation become owner-bound
+in U21. New runtime mechanisms use managed `Task` / `Subscription` drivers instead; do not pass a
+managed `FutureSpawnerHandle` to the current query APIs.
 
 ### Tokio (desktop / native)
 
@@ -51,13 +53,13 @@ Install:
 ```rust
 use std::sync::Arc;
 
-use fret_query::{FutureSpawnerHandle, TokioSpawner};
+use fret_query::{LegacyFutureSpawnerHandle, TokioSpawner};
 
 fn install_tokio_spawner(app: &mut fret_app::App) {
     // If you're already inside a Tokio runtime:
     let spawner = TokioSpawner::try_current().expect("Tokio runtime missing");
-    let spawner: FutureSpawnerHandle = Arc::new(spawner);
-    app.set_global::<FutureSpawnerHandle>(spawner);
+    let spawner: LegacyFutureSpawnerHandle = Arc::new(spawner);
+    app.set_global::<LegacyFutureSpawnerHandle>(spawner);
 }
 ```
 
@@ -79,11 +81,11 @@ Install:
 ```rust
 use std::sync::Arc;
 
-use fret_query::{FutureSpawnerHandle, WasmSpawner};
+use fret_query::{LegacyFutureSpawnerHandle, WasmSpawner};
 
 fn install_wasm_spawner(app: &mut fret_app::App) {
-    let spawner: FutureSpawnerHandle = Arc::new(WasmSpawner);
-    app.set_global::<FutureSpawnerHandle>(spawner);
+    let spawner: LegacyFutureSpawnerHandle = Arc::new(WasmSpawner::new());
+    app.set_global::<LegacyFutureSpawnerHandle>(spawner);
 }
 ```
 
@@ -192,8 +194,8 @@ debuggable.
 
 ## 4) Troubleshooting
 
-- If you see `QueryStatus::Error` with a message about a missing `FutureSpawnerHandle`, ensure you
-  installed the global before calling `cx.data().query_async(...)` /
+- If you see `QueryStatus::Error` with a message about a missing `LegacyFutureSpawnerHandle`, ensure
+  you installed the temporary legacy global before calling `cx.data().query_async(...)` /
   `cx.data().query_async_local(...)` (or the equivalent low-level `cx.use_query_async*` helpers).
 - If you see stale results ignored: this is expected when multiple inflight requests complete out
   of order. Only the latest inflight ID is applied.

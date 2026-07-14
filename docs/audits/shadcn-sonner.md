@@ -108,8 +108,8 @@ Notes:
   mirrors the current docs structure more directly instead of only mirroring the example subset.
 - Result: The shared toast fallback shadow is now evidence-backed, source-aligned, and intentionally
   retained as the generic toast chrome baseline.
-- Result: Follow-up work should focus on richer async/app integration helpers or a lower-level
-  custom-content toast primitive only if a concrete product need appears.
+- Result: Async ownership stays in runtime Tasks or domain state owners; Sonner projects explicit
+  state transitions and does not provide an executor-owned promise runtime.
 
 ## Validation
 
@@ -125,6 +125,7 @@ Notes:
 
 ## Follow-ups (recommended)
 
-- Add async integration helpers in app code (runner-level tasks), if needed for true `promise` parity.
+- Bind manual promise updates to owner-bound Task/domain state when a product flow needs async
+  feedback; do not add a second executor lifecycle inside Sonner.
 - Consider action/cancel styling parity with upstream examples (button variants, spacing, typography).
 - A11y is intentionally deferred for now (see `docs/a11y-acceptance-checklist.md`).

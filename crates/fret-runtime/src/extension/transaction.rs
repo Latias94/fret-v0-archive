@@ -2,11 +2,12 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Arc;
+use std::task::Poll;
 
 use crate::CommandId;
-use crate::application::Application;
+use crate::application::{Application, ExtensionCloseGuard};
 use crate::census::CodeCarrierKind;
-use crate::owner::{OwnerError, OwnerKind};
+use crate::owner::{CodeOrigin, OwnerError, OwnerId, OwnerKind};
 use crate::resource::{ErasedResourceInsert, ResourceError, ScopeId};
 
 use super::ledger::{ExtensionRecord, ExtensionSnapshot, LiveExtensionState};
@@ -29,6 +30,35 @@ struct PreparedExtensionTransaction {
     removed: Vec<ExtensionId>,
     revision: u64,
     resource_scopes: BTreeMap<super::ContributionId, ScopeId>,
+}
+
+/// A close transaction that must be retained and polled until it commits or fails.
+///
+/// Replace and uninstall can wait on owner-bound Tasks or Subscriptions. Holding that wait across
+/// driver turns keeps the runtime entry gate closed without blocking the UI thread.
+#[must_use = "poll the Extension transaction until it commits or reports a restart outcome"]
+pub struct ExtensionTransaction {
+    runtime_owner: OwnerId,
+    prepared: Option<PreparedExtensionTransaction>,
+    opening_owners: Vec<(ExtensionId, OwnerId)>,
+    opening_origins: BTreeMap<ExtensionId, CodeOrigin>,
+    close_guard: Option<ExtensionCloseGuard>,
+    finished: bool,
+}
+
+impl std::fmt::Debug for ExtensionTransaction {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let departing = self
+            .prepared
+            .as_ref()
+            .map(|prepared| prepared.departing.as_slice())
+            .unwrap_or_default();
+        formatter
+            .debug_struct("ExtensionTransaction")
+            .field("departing", &departing)
+            .field("finished", &self.finished)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Application {
@@ -61,14 +91,21 @@ impl Application {
                 return Err(Box::new(RejectedExtensions::new(reason, extensions)));
             }
         };
-        self.commit_extension_transaction(prepared)
-            .map_err(|(reason, extensions)| Box::new(RejectedExtensions::new(reason, extensions)))
+        let mut transaction =
+            self.begin_extension_transaction(prepared)
+                .map_err(|(reason, extensions)| {
+                    Box::new(RejectedExtensions::new(reason, extensions))
+                })?;
+        match self.poll_extension_transaction(&mut transaction) {
+            Poll::Ready(result) => result,
+            Poll::Pending => unreachable!("installing a new Extension has no departing owner"),
+        }
     }
 
-    pub fn replace_extension(
+    pub fn begin_replace_extension(
         &mut self,
         extension: Extension,
-    ) -> Result<ExtensionCommit, Box<RejectedExtensions>> {
+    ) -> Result<ExtensionTransaction, Box<RejectedExtensions>> {
         let prepared = match self.prepare_replace(extension) {
             Ok(prepared) => prepared,
             Err(rejected) => {
@@ -76,30 +113,68 @@ impl Application {
                 return Err(Box::new(RejectedExtensions::new(reason, vec![extension])));
             }
         };
-        self.commit_extension_transaction(prepared)
+        self.begin_extension_transaction(prepared)
             .map_err(|(reason, extensions)| Box::new(RejectedExtensions::new(reason, extensions)))
     }
 
-    pub fn uninstall_extension(
+    pub fn begin_uninstall_extension(
         &mut self,
         extension: ExtensionId,
-    ) -> Result<ExtensionCommit, ExtensionError> {
+    ) -> Result<ExtensionTransaction, ExtensionError> {
         let prepared = self.prepare_uninstall(extension, false)?;
-        self.commit_extension_transaction(prepared)
+        self.begin_extension_transaction(prepared)
             .map_err(|(reason, _)| reason)
     }
 
-    pub fn uninstall_extension_cascade(
+    pub fn begin_uninstall_extension_cascade(
         &mut self,
         extension: ExtensionId,
         cascade: Cascade,
-    ) -> Result<ExtensionCommit, ExtensionError> {
+    ) -> Result<ExtensionTransaction, ExtensionError> {
         match cascade {
             Cascade::Dependents => {}
         }
         let prepared = self.prepare_uninstall(extension, true)?;
-        self.commit_extension_transaction(prepared)
+        self.begin_extension_transaction(prepared)
             .map_err(|(reason, _)| reason)
+    }
+
+    /// Advance a pending replace or uninstall without blocking the UI thread.
+    pub fn poll_extension_transaction(
+        &mut self,
+        transaction: &mut ExtensionTransaction,
+    ) -> Poll<Result<ExtensionCommit, Box<RejectedExtensions>>> {
+        assert_eq!(
+            transaction.runtime_owner,
+            self.owner(),
+            "an Extension transaction can only be polled by its originating Application"
+        );
+        assert!(
+            !transaction.finished,
+            "a completed Extension transaction cannot be polled again"
+        );
+        let polled = catch_unwind(AssertUnwindSafe(|| {
+            self.poll_extension_transaction_inner(transaction)
+        }));
+        match polled {
+            Ok(polled) => polled.map(|result| {
+                result.map_err(|(reason, extensions)| {
+                    Box::new(RejectedExtensions::new(reason, extensions))
+                })
+            }),
+            Err(panic) => {
+                for (_, owner) in &transaction.opening_owners {
+                    self.runtime().poison_owner(*owner);
+                }
+                self.runtime()
+                    .request_restart(ExtensionRestartReason::CommitPanic);
+                if let Some(guard) = transaction.close_guard.take() {
+                    guard.finish();
+                }
+                transaction.finished = true;
+                resume_unwind(panic)
+            }
+        }
     }
 
     pub fn extension_graph_fingerprint(&self) -> ExtensionGraphFingerprint {
@@ -381,10 +456,10 @@ impl Application {
         })
     }
 
-    fn commit_extension_transaction(
+    fn begin_extension_transaction(
         &mut self,
         mut prepared: PreparedExtensionTransaction,
-    ) -> Result<ExtensionCommit, (ExtensionError, Vec<Extension>)> {
+    ) -> Result<ExtensionTransaction, (ExtensionError, Vec<Extension>)> {
         // Reserve and validate every incoming owner while the old graph is still fully live. Once
         // destructive close begins, activation contains no fallible owner allocation or lookup.
         let mut opening_owners = Vec::new();
@@ -441,30 +516,6 @@ impl Application {
                 ));
             }
         }
-        let retained_activations = self
-            .runtime()
-            .extensions
-            .borrow()
-            .retained_activations(&prepared.owners);
-        let changed_resources = prepared
-            .staged
-            .iter()
-            .flat_map(|extension| extension.contributions.iter())
-            .filter_map(|contribution| match contribution {
-                StagedContribution::Resource(resource) => Some(resource.descriptor.id),
-                _ => None,
-            })
-            .collect::<HashSet<_>>();
-        let commit_activations = opening_origins
-            .iter()
-            .map(|(extension, origin)| {
-                (
-                    *extension,
-                    super::ExtensionActivation::new(*extension, *origin, prepared.revision),
-                )
-            })
-            .collect::<BTreeMap<_, _>>();
-
         let close_guard = match self
             .begin_extension_close_guard(opening_owners.iter().map(|(_, owner)| *owner).collect())
         {
@@ -516,20 +567,72 @@ impl Application {
             }
         }
 
-        // Closing entry gates is reversible until teardown begins. Preflight the entire departing
-        // set first so a later dependent cannot fail after an earlier owner has already dropped.
-        for extension in prepared.departing.iter().copied() {
+        Ok(ExtensionTransaction {
+            runtime_owner: self.owner(),
+            prepared: Some(prepared),
+            opening_owners,
+            opening_origins,
+            close_guard: Some(close_guard),
+            finished: false,
+        })
+    }
+
+    fn poll_extension_transaction_inner(
+        &mut self,
+        transaction: &mut ExtensionTransaction,
+    ) -> Poll<Result<ExtensionCommit, (ExtensionError, Vec<Extension>)>> {
+        let departing = transaction
+            .prepared
+            .as_ref()
+            .expect("an active Extension transaction retains its preparation")
+            .departing
+            .clone();
+        let mut departing_quiescence = BTreeMap::new();
+        for extension in departing.iter().copied() {
             let owner_result = { self.runtime().extensions.borrow().owner(extension) };
             let owner = match owner_result {
                 Ok(owner) => owner,
                 Err(_) => {
                     let reason = ExtensionRestartReason::OwnerMappingMissing { extension };
-                    return Err(self.extension_restart_failure_with_opening(
-                        &opening_owners,
+                    return Poll::Ready(Err(self.fail_extension_transaction(
+                        transaction,
                         reason.clone(),
                         ExtensionError::RestartRequired { reason },
-                        prepared.staged,
-                    ));
+                    )));
+                }
+            };
+            match self.poll_owner_quiescence_internal(owner) {
+                Ok(proof) => {
+                    departing_quiescence.insert(extension, proof);
+                }
+                Err(OwnerError::QuiescencePending { .. }) => return Poll::Pending,
+                Err(error) => {
+                    let reason = ExtensionRestartReason::OwnerTeardown {
+                        extension,
+                        error: error.clone(),
+                    };
+                    return Poll::Ready(Err(self.fail_extension_transaction(
+                        transaction,
+                        reason.clone(),
+                        ExtensionError::RestartRequired { reason },
+                    )));
+                }
+            }
+        }
+
+        // Closing entry gates is reversible until teardown begins. Preflight the entire departing
+        // set first so a later dependent cannot fail after an earlier owner has already dropped.
+        for extension in departing.iter().copied() {
+            let owner_result = { self.runtime().extensions.borrow().owner(extension) };
+            let owner = match owner_result {
+                Ok(owner) => owner,
+                Err(_) => {
+                    let reason = ExtensionRestartReason::OwnerMappingMissing { extension };
+                    return Poll::Ready(Err(self.fail_extension_transaction(
+                        transaction,
+                        reason.clone(),
+                        ExtensionError::RestartRequired { reason },
+                    )));
                 }
             };
             if let Err(error) = self.preflight_owner_close(owner) {
@@ -541,30 +644,33 @@ impl Application {
                         error: error.clone(),
                     }
                 };
-                return Err(self.extension_restart_failure_with_opening(
-                    &opening_owners,
+                return Poll::Ready(Err(self.fail_extension_transaction(
+                    transaction,
                     reason.clone(),
                     ExtensionError::RestartRequired { reason },
-                    prepared.staged,
-                ));
+                )));
             }
         }
 
-        for extension in prepared.departing.iter().copied() {
+        for extension in departing.iter().copied() {
             let owner_result = { self.runtime().extensions.borrow().owner(extension) };
             let owner = match owner_result {
                 Ok(owner) => owner,
                 Err(_) => {
                     let reason = ExtensionRestartReason::OwnerMappingMissing { extension };
-                    return Err(self.extension_restart_failure_with_opening(
-                        &opening_owners,
+                    return Poll::Ready(Err(self.fail_extension_transaction(
+                        transaction,
                         reason.clone(),
                         ExtensionError::RestartRequired { reason },
-                        prepared.staged,
-                    ));
+                    )));
                 }
             };
-            match catch_unwind(AssertUnwindSafe(|| self.finish_owner_close_internal(owner))) {
+            let proof = departing_quiescence
+                .remove(&extension)
+                .expect("every departing Extension must have a quiescence proof");
+            match catch_unwind(AssertUnwindSafe(|| {
+                self.finish_owner_close_internal(owner, proof)
+            })) {
                 Ok(Ok(())) => {}
                 Ok(Err(error)) => {
                     let reason = if matches!(error, OwnerError::ActiveCarriers { .. }) {
@@ -575,32 +681,61 @@ impl Application {
                             error: error.clone(),
                         }
                     };
-                    return Err(self.extension_restart_failure_with_opening(
-                        &opening_owners,
+                    return Poll::Ready(Err(self.fail_extension_transaction(
+                        transaction,
                         reason.clone(),
                         ExtensionError::RestartRequired { reason },
-                        prepared.staged,
-                    ));
+                    )));
                 }
                 Err(panic) => {
                     // The poisoned owner and retained census blocker make restart mandatory. The
                     // panic payload may itself own old drop glue, so do not run its destructor.
                     std::mem::forget(panic);
                     let reason = ExtensionRestartReason::TeardownPanic { extension };
-                    return Err(self.extension_restart_failure_with_opening(
-                        &opening_owners,
+                    return Poll::Ready(Err(self.fail_extension_transaction(
+                        transaction,
                         reason.clone(),
                         ExtensionError::RestartRequired { reason },
-                        prepared.staged,
-                    ));
+                    )));
                 }
             }
         }
 
+        let mut prepared = transaction
+            .prepared
+            .take()
+            .expect("an active Extension transaction retains its preparation");
+        // Reap may release capabilities belonging to retained Extensions. Capture the surviving
+        // bindings only after every quiescence poll and departing teardown has completed.
+        let retained_activations = self
+            .runtime()
+            .extensions
+            .borrow()
+            .retained_activations(&prepared.owners);
+        let changed_resources = prepared
+            .staged
+            .iter()
+            .flat_map(|extension| extension.contributions.iter())
+            .filter_map(|contribution| match contribution {
+                StagedContribution::Resource(resource) => Some(resource.descriptor.id),
+                _ => None,
+            })
+            .collect::<HashSet<_>>();
+        let commit_activations = transaction
+            .opening_origins
+            .iter()
+            .map(|(extension, origin)| {
+                (
+                    *extension,
+                    super::ExtensionActivation::new(*extension, *origin, prepared.revision),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
         let staged = std::mem::take(&mut prepared.staged);
         for extension in staged {
             let id = extension.manifest.id();
-            let origin = opening_origins
+            let origin = transaction
+                .opening_origins
                 .get(&id)
                 .copied()
                 .expect("staged Extension owner mapping was prevalidated before close");
@@ -633,8 +768,35 @@ impl Application {
             prepared.removed,
             commit_activations,
         );
-        close_guard.finish();
-        Ok(commit)
+        transaction
+            .close_guard
+            .take()
+            .expect("an active Extension transaction retains its close guard")
+            .finish();
+        transaction.finished = true;
+        Poll::Ready(Ok(commit))
+    }
+
+    fn fail_extension_transaction(
+        &mut self,
+        transaction: &mut ExtensionTransaction,
+        reason: ExtensionRestartReason,
+        error: ExtensionError,
+    ) -> (ExtensionError, Vec<Extension>) {
+        self.runtime().request_restart(reason);
+        let mut prepared = transaction
+            .prepared
+            .take()
+            .expect("an active Extension transaction retains its preparation");
+        let staged = std::mem::take(&mut prepared.staged);
+        self.cleanup_opening_owners(&transaction.opening_owners);
+        transaction
+            .close_guard
+            .take()
+            .expect("an active Extension transaction retains its close guard")
+            .finish();
+        transaction.finished = true;
+        (error, staged)
     }
 
     fn install_extension_resource(
@@ -701,7 +863,8 @@ impl Application {
                 }
             }
             match catch_unwind(AssertUnwindSafe(|| {
-                self.finish_owner_close_internal(*owner)
+                let proof = self.poll_owner_quiescence_internal(*owner)?;
+                self.finish_owner_close_internal(*owner, proof)
             })) {
                 Ok(Ok(())) => {}
                 Ok(Err(_)) => clean = false,
@@ -1229,9 +1392,10 @@ fn dependent_closure(snapshot: &ExtensionSnapshot, extension: ExtensionId) -> Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::execution::{DispatchPriority, Dispatcher, Runnable};
     use crate::extension::{
-        ContributionId, ExtensionManifest, ExtensionRegistrar, ExtensionScopeTarget,
-        ExtensionVersion,
+        ContributionId, ExtensionContributionKind, ExtensionManifest, ExtensionRegistrar,
+        ExtensionScopeTarget, ExtensionVersion,
     };
     use crate::resource::{
         Resource, ResourceId, ResourceRetention, ResourceSchema, ResourceScopes,
@@ -1247,6 +1411,23 @@ mod tests {
     );
 
     struct TestResource;
+
+    #[derive(Default)]
+    struct TestDispatcher;
+
+    unsafe impl Dispatcher for TestDispatcher {
+        fn dispatch_on_main_thread(&self, _task: Runnable) {}
+
+        fn dispatch_background(&self, _task: Runnable, _priority: DispatchPriority) {}
+
+        fn dispatch_after(&self, _delay: std::time::Duration, _task: Runnable) {}
+
+        fn wake(&self, _window: Option<fret_core::AppWindowId>) {}
+
+        fn exec_capabilities(&self) -> crate::ExecCapabilities {
+            crate::ExecCapabilities::default()
+        }
+    }
 
     fn extension(version: u16) -> Extension {
         ExtensionRegistrar::new(ExtensionManifest::new(
@@ -1291,7 +1472,7 @@ mod tests {
             )
             .unwrap();
 
-        let rejected = app.replace_extension(extension(1)).unwrap_err();
+        let rejected = app.begin_replace_extension(extension(1)).unwrap_err();
 
         assert!(matches!(
             rejected.reason(),
@@ -1310,8 +1491,9 @@ mod tests {
             .unwrap();
         prepared.resource_scopes.clear();
 
+        let mut transaction = app.begin_extension_transaction(prepared).unwrap();
         let panic = catch_unwind(AssertUnwindSafe(|| {
-            let _ = app.commit_extension_transaction(prepared);
+            let _ = app.poll_extension_transaction(&mut transaction);
         }));
 
         assert!(panic.is_err());
@@ -1342,5 +1524,71 @@ mod tests {
         );
         assert!(!app.user_dispatch_open());
         assert_eq!(app.extension_graph_revision(), u64::MAX);
+    }
+
+    #[test]
+    fn transaction_reap_does_not_resurrect_a_retained_capability_binding() {
+        let mut app = Application::new();
+        let retained = ExtensionId::from_u128(0x00fe_ed10);
+        let departing = ExtensionId::from_u128(0x00fe_ed20);
+        let contribution = ContributionId::from_u128(0x00fe_ed11);
+        let mut retained_registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            retained,
+            "retained-capability-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        retained_registrar
+            .declare_owned_capability(contribution, ExtensionContributionKind::Subscription)
+            .unwrap();
+        let departing_extension = ExtensionRegistrar::new(ExtensionManifest::new(
+            departing,
+            "departing-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap()
+        .finish();
+        let mut commit = app
+            .install_extensions(vec![retained_registrar.finish(), departing_extension])
+            .unwrap();
+        let activation = commit.take_activation(retained).unwrap();
+        let (subscription, ticket) = app
+            .activate_extension(activation, |cx| {
+                cx.register_subscription(contribution, "retained completed subscription")
+            })
+            .unwrap();
+        let mut driver =
+            ticket.into_local_driver(|| async { Ok(()) }, Arc::new(TestDispatcher), None);
+        subscription.cancel();
+        let waker = std::task::Waker::noop();
+        let mut context = std::task::Context::from_waker(waker);
+        assert!(matches!(
+            std::future::Future::poll(std::pin::Pin::new(&mut driver), &mut context),
+            Poll::Ready(())
+        ));
+        assert!(
+            app.runtime()
+                .extensions
+                .borrow()
+                .live
+                .activated_capabilities
+                .contains_key(&retained)
+        );
+
+        let mut transaction = app.begin_uninstall_extension(departing).unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Ok(_))
+        ));
+
+        assert!(
+            !app.runtime()
+                .extensions
+                .borrow()
+                .live
+                .activated_capabilities
+                .contains_key(&retained),
+            "the graph swap must not restore a capability removed by quiescence reap"
+        );
     }
 }

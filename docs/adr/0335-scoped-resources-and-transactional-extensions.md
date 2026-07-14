@@ -273,8 +273,10 @@ stage replacement/uninstall plan
 -> validate complete future graph while old owner remains active
 -> reach runtime safe point
 -> close departing owner entry gates
--> cancel and quiesce owner-bound work
--> unregister external sources
+-> cancel owner-bound Tasks and Subscriptions
+-> detach/unregister external sources and drain callback leases
+-> destroy futures, unregister closures, and driver carriers
+-> acknowledge terminal exits and issue QuiescenceProof
 -> snapshot allowed Resource data
 -> reverse-topology drop old code and typed values
 -> prove owner census zero
@@ -283,8 +285,10 @@ stage replacement/uninstall plan
 -> start post-commit activation work
 ```
 
-The live registry snapshot is not mutated before close/quiescence/drop succeeds. The old Extension
-remains fully active through stage and validation.
+External unregister and callback drain are part of Subscription quiescence. They cannot be moved
+after `QuiescenceProof` or treated as best-effort cleanup. The live registry snapshot is not mutated
+before close/quiescence/drop succeeds. The old Extension remains fully active through stage and
+validation.
 
 Closing the old owner is destructive: cancelled work and external unregistration cannot honestly be
 rolled back. Therefore:
@@ -407,8 +411,9 @@ It amends:
 
 ## Required Evidence and Gates
 
-The contract is `Partially aligned`. U4 implements the Resource half and U5 implements the
-synchronous transactional Extension slice in `fret-runtime`:
+The contract is `Partially aligned`. U4 implements the Resource half, U5 implements the synchronous
+transactional Extension slice, and U6 integrates owner-bound asynchronous close into those
+transactions in `fret-runtime`:
 
 - `crates/fret-runtime/src/resource/` owns stable declarations, generational App/Workspace/Window
   scopes, nearest lookup, exact weak slots, checked observation/update, dependency invalidation,
@@ -425,35 +430,39 @@ synchronous transactional Extension slice in `fret-runtime`:
   Resource/command/keymap/menu contributions, single-use handler activation, and staged
   install/replace/uninstall/cascade transactions;
 - `crates/fret-runtime/src/application.rs` adds a runtime entry gate, a global pre-close
-  `ActiveExecution`/`FrameLocal` preflight, synchronous owner teardown, and sticky restart evidence
-  for failures after the destructive boundary;
+  `ActiveExecution`/`FrameLocal` preflight, owner TaskGroups, non-blocking quiescence polling,
+  asynchronous Extension close/resume, and sticky restart evidence for failures after the
+  destructive boundary;
+- `crates/fret-runtime/src/{task.rs,subscription.rs,task_group.rs}` and
+  `crates/fret-runtime/src/extension/{activation,ledger,transaction}.rs` bind activated work to its
+  Extension owner, close Task/Subscription gates, run unregister drivers, drain callback leases,
+  reap capability bindings only after terminal acknowledgement, and require `QuiescenceProof`
+  before departing state is torn down;
 - `crates/fret-runtime/tests/{extension_transactions,extension_replacement,extension_dependency_teardown,runtime_restart_gate}.rs`
   cover invisible rejection, dependency and identity conflicts, deterministic ordering, retained
   point-entry fencing, replacement/uninstall/cascade visibility, capability ownership, teardown
   panic, activation failure, and restart-gate behavior.
 
-U5 completes complete-graph validation and synchronous contribution visibility. It deliberately
-does not claim the ADR 0336 `LiveCodeSafePoint` or full quiescence: the current preflight rejects
-live execution before closing, but Task, Subscription, external registration, cancellation
-acknowledgement, bounded waits, and old-epoch-zero proof do not exist yet. Typed Resource
-materialization is guarded after close and forces restart if it panics; it is not yet the
-allocation-free multi-slot patch transaction owned by U10.
+U5 completes complete-graph validation and synchronous contribution visibility. U6 adds the
+portable Task/Subscription `QuiescenceProof`, including external unregister and callback drain, but
+does not claim ADR 0336's stronger `LiveCodeSafePoint` or `OldEpochZeroProof`. The current preflight
+still rejects live execution before closing rather than proving every frame/dispatch/host category
+is settled. Typed Resource materialization is guarded after close and forces restart if it panics;
+it is not yet the allocation-free multi-slot patch transaction owned by U10.
 
 Full alignment still requires:
 
-- U6 owner-bound Task/Subscription/registry lifecycles, cancellation acknowledgement, stale
-  completion rejection, external unregister handling, bounded timeout, and `QuiescenceProof`;
 - U10 runtime-private `LiveCodeSafePoint`, single-use teardown capability, allocation-free
   multi-Resource snapshot/swap, restore replay defense, and real patch-epoch coordination;
-- panel, host, and external-registration contribution integration plus zero-residue diagnostics for
-  every contribution category;
+- panel, target-host external-registration contribution integration, target-runner join evidence,
+  and zero-residue diagnostics for every contribution category;
 - an independently packaged third-party Extension that contributes a Resource, command, menu,
   custom ExtensionPoint, and official panel descriptor through public APIs only.
 
-U6 owns Task/Subscription quiescence. U10 owns the stronger safe-point/teardown capability,
-multi-Resource snapshot transaction, restore replay defense, and real patch-epoch coordination.
-Until those units land, the U4 snapshot API and U5 execution preflight are not evidence of an atomic
-live-code patch.
+U6 now owns portable Task/Subscription quiescence. U10 owns the stronger safe-point/teardown
+capability, multi-Resource snapshot transaction, restore replay defense, and real patch-epoch
+coordination. Until U10 lands, the U4 snapshot API and U5/U6 close path are not evidence of an
+atomic live-code patch.
 
 ## Reference Evidence
 

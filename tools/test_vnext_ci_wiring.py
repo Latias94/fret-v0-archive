@@ -130,6 +130,8 @@ class VnextCiWiringTests(unittest.TestCase):
         self.assertIn("python3 tools/test_vnext_topology_ledger.py", workflow)
         self.assertIn("python3 tools/test_vnext_topology_workspace.py", workflow)
         self.assertIn("python3 tools/test_vnext_topology_references.py", workflow)
+        self.assertIn("python3 tools/test_check_vnext_async_lifecycle.py", workflow)
+        self.assertIn("python3 tools/check_vnext_async_lifecycle.py", workflow)
         self.assertIn(
             "python3 tools/test_vnext_mechanism_manifest_contract.py", workflow
         )
@@ -381,6 +383,14 @@ class VnextCiWiringTests(unittest.TestCase):
         self.assertEqual(
             [py, str(ROOT / "tools/test_vnext_topology_references.py")],
             by_name["vNext topology reference scanning tests"],
+        )
+        self.assertEqual(
+            [py, str(ROOT / "tools/test_check_vnext_async_lifecycle.py")],
+            by_name["vNext async lifecycle checker tests"],
+        )
+        self.assertEqual(
+            [py, str(ROOT / "tools/check_vnext_async_lifecycle.py")],
+            by_name["vNext asynchronous lifecycle policy"],
         )
         self.assertEqual(
             [

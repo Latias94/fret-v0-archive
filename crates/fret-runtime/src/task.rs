@@ -1,0 +1,1020 @@
+use std::any::{Any, TypeId};
+use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::marker::PhantomData;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::Waker;
+
+use fret_core::AppWindowId;
+use fret_core::time::Instant;
+use slotmap::SlotMap;
+
+use crate::census::CarrierId;
+use crate::driver_exit::ExitWakeOnce;
+use crate::execution::{DispatcherHandle, LocalDriver, Runnable, SendDriver};
+use crate::origin::OriginEnvelope;
+use crate::owner::{CodeOrigin, OwnerError, OwnerId, RuntimeId};
+use crate::restart::RuntimeEntryError;
+use crate::task_future::{LocalTaskFuture, TaskFuture};
+use crate::task_group::QuiescenceDeadline;
+
+slotmap::new_key_type! {
+    struct TaskSlot;
+}
+
+const QUEUED: u8 = 0;
+const RUNNING: u8 = 1;
+const CANCELLATION_REQUESTED: u8 = 2;
+const EXITING_COMPLETED: u8 = 3;
+const EXITING_CANCELLED: u8 = 4;
+const EXITING_PANICKED: u8 = 5;
+const EXITING_ABORTED: u8 = 6;
+const COMPLETED: u8 = 7;
+const CANCELLED: u8 = 8;
+const PANICKED: u8 = 9;
+const ABORTED: u8 = 10;
+const QUARANTINED: u8 = 11;
+
+/// Generational identity for one owner-bound unit of asynchronous work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TaskId {
+    runtime: RuntimeId,
+    slot: TaskSlot,
+}
+
+impl TaskId {
+    fn new(runtime: RuntimeId, slot: TaskSlot) -> Self {
+        Self { runtime, slot }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TaskStatus {
+    Queued,
+    Running,
+    CancellationRequested,
+    DriverExitPending,
+    Completed,
+    Cancelled,
+    Panicked,
+    Aborted,
+    Quarantined,
+}
+
+pub(crate) struct TaskControl {
+    phase: AtomicU8,
+    abandoned: AtomicBool,
+    submission_abandoned: AtomicBool,
+    waker: Mutex<Option<Waker>>,
+    timing: Mutex<TaskTiming>,
+    exit_wake: ExitWakeOnce,
+}
+
+#[derive(Default)]
+struct TaskTiming {
+    close_deadline: Option<QuiescenceDeadline>,
+    terminal_at: Option<Instant>,
+}
+
+impl TaskControl {
+    fn new() -> Self {
+        Self {
+            phase: AtomicU8::new(QUEUED),
+            abandoned: AtomicBool::new(false),
+            submission_abandoned: AtomicBool::new(false),
+            waker: Mutex::new(None),
+            timing: Mutex::new(TaskTiming::default()),
+            exit_wake: ExitWakeOnce::new(),
+        }
+    }
+
+    fn status(&self) -> TaskStatus {
+        match self.phase.load(Ordering::Acquire) {
+            QUEUED => TaskStatus::Queued,
+            RUNNING => TaskStatus::Running,
+            CANCELLATION_REQUESTED => TaskStatus::CancellationRequested,
+            EXITING_COMPLETED | EXITING_CANCELLED | EXITING_PANICKED | EXITING_ABORTED => {
+                TaskStatus::DriverExitPending
+            }
+            COMPLETED if self.abandoned.load(Ordering::Acquire) => TaskStatus::Cancelled,
+            COMPLETED => TaskStatus::Completed,
+            CANCELLED => TaskStatus::Cancelled,
+            PANICKED => TaskStatus::Panicked,
+            ABORTED => TaskStatus::Aborted,
+            QUARANTINED => TaskStatus::Quarantined,
+            _ => TaskStatus::Panicked,
+        }
+    }
+
+    fn request_cancel(&self) {
+        let mut observed = self.phase.load(Ordering::Acquire);
+        loop {
+            match observed {
+                QUEUED | RUNNING => match self.phase.compare_exchange_weak(
+                    observed,
+                    CANCELLATION_REQUESTED,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                ) {
+                    Ok(_) => break,
+                    Err(current) => observed = current,
+                },
+                CANCELLATION_REQUESTED => return,
+                EXITING_COMPLETED | EXITING_CANCELLED | EXITING_PANICKED | EXITING_ABORTED
+                | COMPLETED | CANCELLED | PANICKED | ABORTED | QUARANTINED => return,
+                _ => {
+                    self.quarantine();
+                    return;
+                }
+            }
+        }
+        let waker = self
+            .waker
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(waker) = waker
+            && let Err(panic) = catch_unwind(AssertUnwindSafe(|| waker.wake()))
+        {
+            let _ = dispose_panic_payload(panic);
+            self.quarantine();
+        }
+    }
+
+    fn try_start(&self) -> bool {
+        self.phase
+            .compare_exchange(QUEUED, RUNNING, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+
+    fn is_cancel_requested(&self) -> bool {
+        matches!(
+            self.phase.load(Ordering::Acquire),
+            CANCELLATION_REQUESTED | EXITING_CANCELLED | CANCELLED
+        )
+    }
+
+    fn abandon(&self) {
+        self.abandoned.store(true, Ordering::Release);
+        self.request_cancel();
+    }
+
+    fn is_abandoned(&self) -> bool {
+        self.abandoned.load(Ordering::Acquire)
+    }
+
+    fn abandon_submission(&self) {
+        self.submission_abandoned.store(true, Ordering::Release);
+        let outcome = if self.is_cancel_requested() {
+            TaskOutcome::Cancelled
+        } else {
+            TaskOutcome::Aborted
+        };
+        if self.begin_exit(outcome).is_none() && !self.is_quarantined() {
+            self.quarantine();
+        }
+    }
+
+    fn acknowledge_abandoned_submission(&self) {
+        if !self.submission_abandoned.load(Ordering::Acquire) {
+            return;
+        }
+        let outcome = match self.phase.load(Ordering::Acquire) {
+            EXITING_CANCELLED => TaskOutcome::Cancelled,
+            EXITING_ABORTED => TaskOutcome::Aborted,
+            CANCELLED | ABORTED | QUARANTINED => return,
+            _ => {
+                self.quarantine();
+                return;
+            }
+        };
+        self.acknowledge_exit(outcome);
+    }
+
+    fn register_waker(&self, waker: &Waker) -> bool {
+        if self.is_cancel_requested() || self.is_quarantined() {
+            return false;
+        }
+
+        let cloned = match catch_unwind(AssertUnwindSafe(|| waker.clone())) {
+            Ok(cloned) => cloned,
+            Err(panic) => {
+                let _ = dispose_panic_payload(panic);
+                self.quarantine();
+                return false;
+            }
+        };
+        let mut cloned = Some(cloned);
+        let (accepted, previous) = {
+            let mut registered = self
+                .waker
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if self.is_cancel_requested() || self.is_quarantined() {
+                (false, None)
+            } else if registered
+                .as_ref()
+                .is_some_and(|registered| registered.will_wake(waker))
+            {
+                (true, None)
+            } else {
+                (
+                    true,
+                    registered.replace(
+                        cloned
+                            .take()
+                            .expect("a cloned waker is consumed by at most one registry slot"),
+                    ),
+                )
+            }
+        };
+        let discarded = cloned.or(previous);
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(discarded))) {
+            let _ = dispose_panic_payload(panic);
+            self.quarantine();
+            return false;
+        }
+        accepted
+    }
+
+    fn begin_exit(&self, requested: TaskOutcome) -> Option<TaskOutcome> {
+        let mut observed = self.phase.load(Ordering::Acquire);
+        loop {
+            if observed == QUARANTINED {
+                return None;
+            }
+            let outcome = match (observed, requested) {
+                (CANCELLATION_REQUESTED, TaskOutcome::Panicked) => TaskOutcome::Panicked,
+                (CANCELLATION_REQUESTED, _) => TaskOutcome::Cancelled,
+                (QUEUED | RUNNING, outcome) => outcome,
+                (
+                    EXITING_COMPLETED | EXITING_CANCELLED | EXITING_PANICKED | EXITING_ABORTED
+                    | COMPLETED | CANCELLED | PANICKED | ABORTED,
+                    _,
+                ) => return None,
+                _ => {
+                    self.quarantine();
+                    return None;
+                }
+            };
+            match self.phase.compare_exchange_weak(
+                observed,
+                outcome.exiting_phase(),
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return Some(outcome),
+                Err(current) => observed = current,
+            }
+        }
+    }
+
+    fn acknowledge_exit(&self, outcome: TaskOutcome) {
+        let waker = self
+            .waker
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(waker))) {
+            let _ = dispose_panic_payload(panic);
+            self.quarantine();
+            return;
+        }
+        let terminal_at = Instant::now();
+        self.timing
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .terminal_at
+            .get_or_insert(terminal_at);
+        if self
+            .phase
+            .compare_exchange(
+                outcome.exiting_phase(),
+                outcome.terminal_phase(),
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_ok()
+        {
+            self.exit_wake.notify_after_commit();
+        } else if self.phase.load(Ordering::Acquire) != QUARANTINED {
+            self.quarantine();
+        }
+    }
+
+    fn quarantine(&self) {
+        self.phase.store(QUARANTINED, Ordering::Release);
+        self.exit_wake.notify_after_commit();
+    }
+
+    fn bind_exit_wake(&self, dispatcher: DispatcherHandle, window: Option<AppWindowId>) -> bool {
+        self.exit_wake.bind(dispatcher, window)
+    }
+
+    fn is_acknowledged(&self) -> bool {
+        matches!(
+            self.phase.load(Ordering::Acquire),
+            COMPLETED | CANCELLED | PANICKED | ABORTED
+        )
+    }
+
+    fn is_quarantined(&self) -> bool {
+        self.phase.load(Ordering::Acquire) == QUARANTINED
+    }
+
+    fn begin_close(&self, deadline: QuiescenceDeadline) {
+        let mut timing = self
+            .timing
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        timing.close_deadline = Some(
+            timing
+                .close_deadline
+                .map_or(deadline, |current| current.earliest(deadline)),
+        );
+        drop(timing);
+        self.request_cancel();
+    }
+
+    fn terminal_after_close_deadline(&self) -> bool {
+        let timing = self
+            .timing
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        matches!(
+            (timing.close_deadline, timing.terminal_at),
+            (Some(deadline), Some(terminal_at)) if deadline.reached_at(terminal_at)
+        )
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TaskOutcome {
+    Completed,
+    Cancelled,
+    Panicked,
+    Aborted,
+}
+
+impl TaskOutcome {
+    const fn exiting_phase(self) -> u8 {
+        match self {
+            Self::Completed => EXITING_COMPLETED,
+            Self::Cancelled => EXITING_CANCELLED,
+            Self::Panicked => EXITING_PANICKED,
+            Self::Aborted => EXITING_ABORTED,
+        }
+    }
+
+    const fn terminal_phase(self) -> u8 {
+        match self {
+            Self::Completed => COMPLETED,
+            Self::Cancelled => CANCELLED,
+            Self::Panicked => PANICKED,
+            Self::Aborted => ABORTED,
+        }
+    }
+}
+
+/// Cooperative cancellation view passed to owner-bound task code.
+#[derive(Clone)]
+pub struct TaskCancellation {
+    control: Arc<TaskControl>,
+}
+
+impl TaskCancellation {
+    pub fn is_cancelled(&self) -> bool {
+        self.control.is_cancel_requested()
+    }
+}
+
+impl std::fmt::Debug for TaskCancellation {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("TaskCancellation")
+            .field("cancelled", &self.is_cancelled())
+            .finish()
+    }
+}
+
+/// Owner-bound handle for one asynchronous result.
+///
+/// Dropping the handle requests cancellation. There is deliberately no detach operation.
+#[must_use = "dropping a Task requests cancellation; retain it under an owner until completion"]
+pub struct Task<T> {
+    id: TaskId,
+    origin: CodeOrigin,
+    control: Arc<TaskControl>,
+    _output: PhantomData<fn() -> T>,
+}
+
+impl<T> Task<T> {
+    pub fn id(&self) -> TaskId {
+        self.id
+    }
+
+    pub fn origin(&self) -> CodeOrigin {
+        self.origin
+    }
+
+    pub fn status(&self) -> TaskStatus {
+        self.control.status()
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.control.is_acknowledged()
+    }
+
+    pub fn is_cancel_requested(&self) -> bool {
+        self.control.is_cancel_requested() || self.control.is_abandoned()
+    }
+
+    pub fn cancel(&self) {
+        self.control.abandon();
+    }
+}
+
+impl<T> Drop for Task<T> {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+impl<T> std::fmt::Debug for Task<T> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Task")
+            .field("id", &self.id)
+            .field("status", &self.status())
+            .finish_non_exhaustive()
+    }
+}
+
+struct TaskPayload<T> {
+    output: Mutex<Option<OriginEnvelope<T>>>,
+}
+
+impl<T> TaskPayload<T> {
+    fn new() -> Self {
+        Self {
+            output: Mutex::new(None),
+        }
+    }
+
+    fn store(&self, output: OriginEnvelope<T>) {
+        *self
+            .output
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(output);
+    }
+
+    fn take(&self) -> Option<OriginEnvelope<T>> {
+        self.output
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take()
+    }
+}
+
+trait ErasedTaskPayload: Any {
+    fn as_any(&self) -> &dyn Any;
+}
+
+impl<T: Send + 'static> ErasedTaskPayload for TaskPayload<T> {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+pub struct TaskTicket<T> {
+    id: TaskId,
+    origin: CodeOrigin,
+    control: Arc<TaskControl>,
+    payload: Option<Arc<TaskPayload<T>>>,
+    _not_send: PhantomData<Rc<()>>,
+}
+
+impl<T> TaskTicket<T> {
+    pub fn id(&self) -> TaskId {
+        self.id
+    }
+
+    pub fn origin(&self) -> CodeOrigin {
+        self.origin
+    }
+
+    pub fn into_runnable<F>(
+        mut self,
+        task: F,
+        dispatcher: DispatcherHandle,
+        window: Option<AppWindowId>,
+    ) -> Runnable
+    where
+        T: Send + 'static,
+        F: FnOnce(TaskCancellation) -> T + Send + 'static,
+    {
+        let origin = self.origin;
+        let control = self.control.clone();
+        let payload = self.take_payload();
+        let work = Box::new(move |cancellation| {
+            payload.store(OriginEnvelope::new(origin, task(cancellation)));
+        });
+        TaskRunnable::new(control, work).into_dispatcher_runnable(dispatcher, window)
+    }
+
+    pub fn into_local_driver<F, Fut>(
+        mut self,
+        task: F,
+        dispatcher: DispatcherHandle,
+        window: Option<AppWindowId>,
+    ) -> LocalDriver
+    where
+        T: Send + 'static,
+        F: FnOnce(TaskCancellation) -> Fut + 'static,
+        Fut: Future<Output = T> + 'static,
+    {
+        let origin = self.origin;
+        let control = self.control.clone();
+        let payload = self.take_payload();
+        LocalTaskFuture::new(
+            control,
+            Box::new(move |cancellation| {
+                let future = task(cancellation);
+                Box::pin(async move {
+                    payload.store(OriginEnvelope::new(origin, future.await));
+                })
+            }),
+        )
+        .into_runtime_driver(dispatcher, window)
+    }
+
+    pub fn into_send_driver<F, Fut>(
+        mut self,
+        task: F,
+        dispatcher: DispatcherHandle,
+        window: Option<AppWindowId>,
+    ) -> SendDriver
+    where
+        T: Send + 'static,
+        F: FnOnce(TaskCancellation) -> Fut + Send + 'static,
+        Fut: Future<Output = T> + Send + 'static,
+    {
+        let origin = self.origin;
+        let control = self.control.clone();
+        let payload = self.take_payload();
+        TaskFuture::new(
+            control,
+            Box::new(move |cancellation| {
+                let future = task(cancellation);
+                Box::pin(async move {
+                    payload.store(OriginEnvelope::new(origin, future.await));
+                })
+            }),
+        )
+        .into_runtime_driver(dispatcher, window)
+    }
+
+    fn take_payload(&mut self) -> Arc<TaskPayload<T>> {
+        self.payload
+            .take()
+            .expect("an armed TaskTicket retains its worker payload")
+    }
+}
+
+impl<T> Drop for TaskTicket<T> {
+    fn drop(&mut self) {
+        let Some(payload) = self.payload.take() else {
+            return;
+        };
+        let dropped = catch_unwind(AssertUnwindSafe(|| drop(payload)));
+        if let Err(panic) = dropped {
+            if std::thread::panicking() {
+                std::mem::forget(panic);
+            } else {
+                let _ = dispose_panic_payload(panic);
+            }
+            self.control.quarantine();
+            return;
+        }
+        self.control.abandon_submission();
+    }
+}
+
+type ErasedTaskWork = Box<dyn FnOnce(TaskCancellation) + Send + 'static>;
+
+/// Type-erased synchronous Task driver.
+///
+/// The driver publishes terminal acknowledgement after erased user work is destroyed and before
+/// it invokes the process-lifetime runtime wake hint.
+#[must_use = "submit the driver to a Dispatcher or run/drop it to acknowledge termination"]
+pub(crate) struct TaskRunnable {
+    work: Option<ErasedTaskWork>,
+    exit: TaskDriverExit,
+}
+
+impl TaskRunnable {
+    fn new(control: Arc<TaskControl>, work: ErasedTaskWork) -> Self {
+        Self {
+            work: Some(work),
+            exit: TaskDriverExit::new(control),
+        }
+    }
+
+    fn into_dispatcher_runnable(
+        mut self,
+        dispatcher: DispatcherHandle,
+        window: Option<AppWindowId>,
+    ) -> Runnable {
+        self.exit.bind_wake(dispatcher, window);
+        Box::new(move || self.run())
+    }
+
+    pub(crate) fn run(mut self) {
+        let work = self.work.take().expect("a TaskRunnable runs at most once");
+        if !self.exit.try_start() {
+            self.finish_after_drop(work, TaskOutcome::Aborted);
+            return;
+        }
+        let cancellation = self.exit.cancellation();
+        match catch_unwind(AssertUnwindSafe(|| work(cancellation))) {
+            Ok(()) => self.exit.finish(TaskOutcome::Completed),
+            Err(panic) => {
+                if dispose_panic_payload(panic) {
+                    self.exit.finish(TaskOutcome::Panicked);
+                } else {
+                    self.exit.quarantine();
+                }
+            }
+        }
+    }
+
+    fn finish_after_drop(&mut self, work: ErasedTaskWork, outcome: TaskOutcome) {
+        let dropped = catch_unwind(AssertUnwindSafe(|| drop(work)));
+        if std::thread::panicking() {
+            if let Err(panic) = dropped {
+                std::mem::forget(panic);
+            }
+            self.exit.quarantine();
+        } else if let Err(panic) = dropped {
+            if dispose_panic_payload(panic) {
+                self.exit.finish(TaskOutcome::Panicked);
+            } else {
+                self.exit.quarantine();
+            }
+        } else {
+            self.exit.finish(outcome);
+        }
+    }
+}
+
+impl Drop for TaskRunnable {
+    fn drop(&mut self) {
+        let Some(work) = self.work.take() else {
+            return;
+        };
+        self.finish_after_drop(work, TaskOutcome::Aborted);
+    }
+}
+
+pub(crate) struct TaskDriverExit {
+    control: Arc<TaskControl>,
+    armed: bool,
+}
+
+impl TaskDriverExit {
+    pub(crate) fn new(control: Arc<TaskControl>) -> Self {
+        Self {
+            control,
+            armed: true,
+        }
+    }
+
+    pub(crate) fn bind_wake(&mut self, dispatcher: DispatcherHandle, window: Option<AppWindowId>) {
+        if !self.control.bind_exit_wake(dispatcher, window) {
+            self.control.quarantine();
+        }
+    }
+
+    pub(crate) fn try_start(&self) -> bool {
+        self.control.try_start()
+    }
+
+    pub(crate) fn cancellation(&self) -> TaskCancellation {
+        TaskCancellation {
+            control: self.control.clone(),
+        }
+    }
+
+    pub(crate) fn register_waker(&self, waker: &Waker) -> bool {
+        self.control.register_waker(waker)
+    }
+
+    pub(crate) fn is_cancel_requested(&self) -> bool {
+        self.control.is_cancel_requested()
+    }
+
+    pub(crate) fn finish(&mut self, requested: TaskOutcome) {
+        let Some(outcome) = self.control.begin_exit(requested) else {
+            if !self.control.is_quarantined() {
+                self.control.quarantine();
+            }
+            self.armed = false;
+            return;
+        };
+        self.control.acknowledge_exit(outcome);
+        self.armed = false;
+    }
+
+    pub(crate) fn quarantine(&mut self) {
+        self.control.quarantine();
+        self.armed = false;
+    }
+}
+
+impl Drop for TaskDriverExit {
+    fn drop(&mut self) {
+        if self.armed {
+            self.quarantine();
+        }
+    }
+}
+
+pub(crate) struct TaskRecord {
+    pub(crate) id: TaskId,
+    pub(crate) origin: CodeOrigin,
+    pub(crate) carrier: CarrierId,
+    pub(crate) label: &'static str,
+    type_id: TypeId,
+    control: Arc<TaskControl>,
+    payload: Arc<dyn ErasedTaskPayload>,
+}
+
+impl TaskRecord {
+    pub(crate) fn status(&self) -> TaskStatus {
+        self.control.status()
+    }
+
+    pub(crate) fn cancel(&self) {
+        self.control.request_cancel();
+    }
+
+    pub(crate) fn is_quarantined(&self) -> bool {
+        self.control.is_quarantined()
+    }
+
+    pub(crate) fn terminal_after_close_deadline(&self) -> bool {
+        self.control.terminal_after_close_deadline()
+    }
+}
+
+pub(crate) fn dispose_panic_payload(panic: Box<dyn Any + Send + 'static>) -> bool {
+    match catch_unwind(AssertUnwindSafe(|| drop(panic))) {
+        Ok(()) => true,
+        Err(secondary) => {
+            std::mem::forget(secondary);
+            false
+        }
+    }
+}
+
+pub(crate) struct TaskRegistry {
+    runtime: RuntimeId,
+    tasks: SlotMap<TaskSlot, TaskRecord>,
+    by_owner: HashMap<OwnerId, HashSet<TaskSlot>>,
+}
+
+impl TaskRegistry {
+    pub(crate) fn new(runtime: RuntimeId) -> Self {
+        Self {
+            runtime,
+            tasks: SlotMap::with_key(),
+            by_owner: HashMap::new(),
+        }
+    }
+
+    pub(crate) fn register<T: Send + 'static>(
+        &mut self,
+        origin: CodeOrigin,
+        carrier: CarrierId,
+        label: &'static str,
+    ) -> (Task<T>, TaskTicket<T>) {
+        let control = Arc::new(TaskControl::new());
+        let payload = Arc::new(TaskPayload::new());
+        let erased_payload: Arc<dyn ErasedTaskPayload> = payload.clone();
+        let slot = self.tasks.insert_with_key(|slot| TaskRecord {
+            id: TaskId::new(self.runtime, slot),
+            origin,
+            carrier,
+            label,
+            type_id: TypeId::of::<T>(),
+            control: control.clone(),
+            payload: erased_payload,
+        });
+        self.by_owner
+            .entry(origin.owner())
+            .or_default()
+            .insert(slot);
+        let id = TaskId::new(self.runtime, slot);
+        (
+            Task {
+                id,
+                origin,
+                control: control.clone(),
+                _output: PhantomData,
+            },
+            TaskTicket {
+                id,
+                origin,
+                control,
+                payload: Some(payload),
+                _not_send: PhantomData,
+            },
+        )
+    }
+
+    pub(crate) fn validate<T: 'static>(&self, task: &Task<T>) -> Result<CodeOrigin, TaskError> {
+        if task.id.runtime != self.runtime {
+            return Err(TaskError::WrongApplication);
+        }
+        let record = self
+            .tasks
+            .get(task.id.slot)
+            .ok_or(TaskError::Stale { task: task.id })?;
+        if record.id != task.id || record.origin != task.origin {
+            return Err(TaskError::Stale { task: task.id });
+        }
+        if record.type_id != TypeId::of::<T>() {
+            return Err(TaskError::TypeMismatch { task: task.id });
+        }
+        Ok(record.origin)
+    }
+
+    pub(crate) fn take_completed<T: Send + 'static>(
+        &mut self,
+        task: &Task<T>,
+    ) -> Result<(T, TaskRecord), TaskError> {
+        self.validate(task)?;
+        let record = self
+            .tasks
+            .get(task.id.slot)
+            .expect("a validated Task record must remain live");
+        if record.control.is_abandoned() {
+            return Err(TaskError::Cancelled { task: task.id });
+        }
+        match record.status() {
+            TaskStatus::Completed => {}
+            TaskStatus::Cancelled | TaskStatus::Aborted => {
+                return Err(TaskError::Cancelled { task: task.id });
+            }
+            TaskStatus::Panicked | TaskStatus::Quarantined => {
+                return Err(TaskError::Panicked { task: task.id });
+            }
+            _ => return Err(TaskError::NotReady { task: task.id }),
+        }
+        let payload = record
+            .payload
+            .as_any()
+            .downcast_ref::<TaskPayload<T>>()
+            .ok_or(TaskError::TypeMismatch { task: task.id })?;
+        let output = payload
+            .take()
+            .ok_or(TaskError::MissingOutput { task: task.id })?;
+        if output.origin() != record.origin {
+            return Err(TaskError::Stale { task: task.id });
+        }
+        let record = self
+            .remove(task.id)
+            .ok_or(TaskError::Stale { task: task.id })?;
+        Ok((output.into_payload(), record))
+    }
+
+    pub(crate) fn begin_close_owners(&self, owners: &[OwnerId], deadline: QuiescenceDeadline) {
+        for owner in owners {
+            let Some(slots) = self.by_owner.get(owner) else {
+                continue;
+            };
+            for slot in slots {
+                if let Some(task) = self.tasks.get(*slot) {
+                    task.control.begin_close(deadline);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn ids_for_owners(&self, owners: &[OwnerId]) -> Vec<TaskId> {
+        owners
+            .iter()
+            .filter_map(|owner| self.by_owner.get(owner))
+            .flat_map(|slots| slots.iter())
+            .filter_map(|slot| self.tasks.get(*slot).map(|task| task.id))
+            .collect()
+    }
+
+    pub(crate) fn terminal_reap_candidates(&self, closing: &HashSet<OwnerId>) -> Vec<TaskId> {
+        self.tasks
+            .values()
+            .filter(|record| {
+                record.control.is_acknowledged()
+                    && (closing.contains(&record.origin.owner())
+                        || record.control.is_abandoned()
+                        || !matches!(record.status(), TaskStatus::Completed))
+            })
+            .map(|record| record.id)
+            .collect()
+    }
+
+    pub(crate) fn acknowledge_abandoned_submissions(&self) {
+        for record in self.tasks.values() {
+            record.control.acknowledge_abandoned_submission();
+        }
+    }
+
+    pub(crate) fn quarantined_ids(&self) -> Vec<TaskId> {
+        self.tasks
+            .values()
+            .filter(|record| record.is_quarantined())
+            .map(|record| record.id)
+            .collect()
+    }
+
+    pub(crate) fn get(&self, id: TaskId) -> Option<&TaskRecord> {
+        (id.runtime == self.runtime)
+            .then(|| self.tasks.get(id.slot))
+            .flatten()
+            .filter(|record| record.id == id)
+    }
+
+    pub(crate) fn remove(&mut self, id: TaskId) -> Option<TaskRecord> {
+        if id.runtime != self.runtime {
+            return None;
+        }
+        let record = self.tasks.remove(id.slot)?;
+        let remove_owner = self
+            .by_owner
+            .get_mut(&record.origin.owner())
+            .is_some_and(|slots| {
+                slots.remove(&id.slot);
+                slots.is_empty()
+            });
+        if remove_owner {
+            self.by_owner.remove(&record.origin.owner());
+        }
+        Some(record)
+    }
+
+    pub(crate) fn remove_all(&mut self) -> Vec<TaskRecord> {
+        self.by_owner.clear();
+        self.tasks.drain().map(|(_, record)| record).collect()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum TaskError {
+    #[error(transparent)]
+    Runtime(#[from] RuntimeEntryError),
+    #[error(transparent)]
+    Owner(#[from] OwnerError),
+    #[error("task belongs to another application")]
+    WrongApplication,
+    #[error("task {task:?} is stale")]
+    Stale { task: TaskId },
+    #[error("task {task:?} has a different output type")]
+    TypeMismatch { task: TaskId },
+    #[error("task {task:?} has not acknowledged completion")]
+    NotReady { task: TaskId },
+    #[error("task {task:?} was cancelled")]
+    Cancelled { task: TaskId },
+    #[error("task {task:?} panicked and requires restart")]
+    Panicked { task: TaskId },
+    #[error("task {task:?} acknowledged completion without an output")]
+    MissingOutput { task: TaskId },
+    #[error("Extension-owned tasks require a declared activation capability")]
+    ExtensionCapabilityRequired,
+}
+
+#[cfg(test)]
+mod tests {
+    use fret_core::time::{Duration, Instant};
+
+    use super::TaskControl;
+    use crate::task_group::QuiescenceDeadline;
+
+    #[test]
+    fn terminal_acknowledgement_at_the_close_deadline_is_late() {
+        let control = TaskControl::new();
+        let deadline = Instant::now();
+        control.begin_close(QuiescenceDeadline::starting_at(deadline, Duration::ZERO));
+        control
+            .timing
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .terminal_at = Some(deadline);
+
+        assert!(control.terminal_after_close_deadline());
+    }
+}

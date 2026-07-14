@@ -20,7 +20,7 @@ Non-normative code references:
 
 ## Active vNext Contract Owners
 
-ADRs 0334-0338 are the accepted vNext target and are the only active owners for the replacement
+ADRs 0334-0339 are the accepted vNext target and are the only active owners for the replacement
 domains below. Their initial implementation alignment is deliberately `Not implemented`.
 
 | Active ADR | Owned vNext domains |
@@ -30,6 +30,7 @@ domains below. Their initial implementation alignment is deliberately `Not imple
 | [`0336-owned-runtime-code-and-code-free-retention.md`](0336-owned-runtime-code-and-code-free-retention.md) | Runtime code ownership, code-free retention, owner/epoch work, safe points, quiescence, and census zero. |
 | [`0337-transactional-live-code-patching.md`](0337-transactional-live-code-patching.md) | Patch-candidate authenticity and the irreversible native live-code transaction/restart policy. |
 | [`0338-vnext-crate-topology-and-host-boundaries.md`](0338-vnext-crate-topology-and-host-boundaries.md) | Package topology, backend-neutral rendering, target-host lifetime, composition, and release waves. |
+| [`0339-query-resource-ownership-and-cache-lifecycles.md`](0339-query-resource-ownership-and-cache-lifecycles.md) | Scoped Query service ownership, stable keys, explicit observers, owner-bound fetches, and independent cache lifecycles. |
 
 Historical ADRs remain navigable below, but an ADR marked `Superseded` is not current contract
 truth. Retained mechanism ADRs with `amended_by` metadata remain active only together with their
@@ -74,7 +75,7 @@ python3 tools/check_adr_supersession.py
 ## vNext ADR Policy
 
 The [vNext architecture refactor plan](../plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md)
-and ADRs 0334-0338 are the current contract authority. Add another numbered ADR only for a distinct
+and ADRs 0334-0339 are the current contract authority. Add another numbered ADR only for a distinct
 hard-to-change contract that those owners cannot amend cleanly. Contract changes must update the
 metadata graph, this index, and `IMPLEMENTATION_ALIGNMENT.md` in the same change.
 
@@ -87,7 +88,7 @@ navigation aids, not execution priority. See [`STRATEGY.md`](../../STRATEGY.md).
 
 This section preserves the pre-vNext backlog as navigation and mechanism evidence. It is not an
 active execution queue. Before resuming an item, rebase its owner, terminology, and dependency
-direction onto ADRs 0334-0338 and the active vNext unit graph. Entries that name deleted target
+direction onto ADRs 0334-0339 and the active vNext unit graph. Entries that name deleted target
 crates describe their historical proposal, not an allowed target architecture.
 
 ### Historical P0 Labels
@@ -236,6 +237,7 @@ Use this as the “what should I read first?” map when implementing a subsyste
 - **vNext code ownership + retained lifetime**: `docs/adr/0336-owned-runtime-code-and-code-free-retention.md`
 - **vNext native live code + restart**: `docs/adr/0337-transactional-live-code-patching.md`
 - **vNext crates + renderer/host boundary**: `docs/adr/0338-vnext-crate-topology-and-host-boundaries.md`
+- **vNext Query ownership + cache lifecycle**: `docs/adr/0339-query-resource-ownership-and-cache-lifecycles.md`
 - **Product language and ecosystem positioning**: `docs/adr/0328-product-language-and-ecosystem-positioning.md`, `docs/adr/0027-framework-scope-and-responsibilities.md`, `docs/adr/0338-vnext-crate-topology-and-host-boundaries.md`
 - **Typed actions + action dispatch (action-first authoring)**: `docs/adr/0307-action-registry-and-typed-action-dispatch-v1.md`, `docs/adr/0312-payload-actions-v2.md`, `docs/adr/0020-focus-and-command-routing.md`, `docs/adr/0021-keymap-file-format.md`, `docs/adr/0218-input-dispatch-phases-prevent-default-and-action-availability-v2.md`
 - **View runtime + stateful/stateless composition**: `docs/adr/0334-public-authoring-and-element-lowering-v2.md`, `docs/adr/0335-scoped-resources-and-transactional-extensions.md`, `docs/adr/0336-owned-runtime-code-and-code-free-retention.md`
@@ -304,7 +306,7 @@ package graph. Use `rg` to drill down from them and ADR 0338 to determine the ta
 
 ## Current Focus
 
-Implementation priority is ADRs 0334-0338 in dependency order through the active vNext workstream.
+Implementation priority is ADRs 0334-0339 in dependency order through the active vNext workstream.
 Existing layout, focus, input, text, paint, semantics, docking, and renderer ADRs remain mechanism
 constraints where they do not conflict with the vNext metadata graph. The replacement ADRs may
 advance beyond `Not implemented` only when their required code/tests exist; coherence fixtures and

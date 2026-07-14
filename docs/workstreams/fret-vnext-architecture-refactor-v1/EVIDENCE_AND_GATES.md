@@ -2,7 +2,7 @@
 
 Status: Active evidence ledger
 
-Last updated: 2026-07-13
+Last updated: 2026-07-14
 
 ## Baseline
 
@@ -395,7 +395,7 @@ an arbitrary line threshold.
 | `cargo nextest run -p fret-runtime --no-fail-fast` | Pass: 295 tests across 13 binaries | `crates/fret-runtime/src/extension/`, `crates/fret-runtime/tests/extension_*.rs` |
 | `cargo nextest run --release -p fret-runtime --no-fail-fast` | Pass: 294 tests across 13 binaries | `crates/fret-runtime/` |
 | `cargo nextest run -p fret-runtime --test extension_transactions --test extension_replacement --test extension_dependency_teardown --no-fail-fast` | Pass: 38 tests | `crates/fret-runtime/tests/{extension_transactions,extension_replacement,extension_dependency_teardown}.rs` |
-| `cargo test -p fret-runtime --doc` | Pass: 5 doctests; one unrelated `UiHost` doctest ignored | `crates/fret-runtime/src/extension/registrar.rs` |
+| `cargo test -p fret-runtime --doc` | Pass: 5 doctests; one unrelated host-trait doctest ignored | `crates/fret-runtime/src/extension/registrar.rs` |
 | `cargo clippy -p fret-runtime --all-targets -- -D warnings` | Pass | `crates/fret-runtime/` |
 | `cargo fmt --all -- --check` | Pass | Workspace |
 | `python3 .agents/skills/fret_skills.py validate --strict --check-anchors --check-symbols` | Pass: 19 skills checked | `.agents/skills/` |
@@ -456,6 +456,114 @@ unused `OwnerActivation` restart variant was deleted instead of becoming specula
 
 U5 is complete. U6 may now build owner-bound work and quiescence on the Extension owner graph,
 runtime entry gate, checked origins, carrier census, and sticky restart substrate.
+
+## U6 evidence (complete 2026-07-14)
+
+### Owner-bound async lifecycle gates
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo check -p fret-runtime -p fret-executor -p fret-query -p fret-mutation --all-features --tests` | Pass | Runtime and adapter graph |
+| `cargo nextest run -p fret-runtime -p fret-executor -p fret-query -p fret-mutation --all-features --no-fail-fast` | Pass: 412 tests across 21 binaries | Runtime, executor, Query, and Mutation lifecycle suites |
+| `cargo nextest run --release -p fret-runtime -p fret-executor -p fret-query -p fret-mutation --all-features --no-fail-fast` | Pass: 411 tests across 21 binaries | Release-mode lifecycle and panic/race behavior |
+| `cargo nextest run -p fret-query -p fret-mutation --no-fail-fast` | Pass: 35 tests across 2 binaries | Legacy adapter cancellation and synchronous-reentry regressions |
+| `cargo test -p fret-runtime --doc` | Pass: 5 doctests; one unrelated host-trait doctest ignored | `crates/fret-runtime/src/extension/registrar.rs` |
+| `cargo clippy --workspace --all-targets -- -D warnings` | Pass | Full workspace |
+| `cargo clippy --release -p fret-runtime -p fret-executor -p fret-query -p fret-mutation --all-targets --all-features -- -D warnings` | Pass | Release-mode core and adapters |
+| `python3 tools/test_check_vnext_async_lifecycle.py -v` | Pass: 30 tests | `tools/test_check_vnext_async_lifecycle.py` |
+| `python3 tools/check_vnext_async_lifecycle.py` | Pass: managed drivers, trusted traits, detach/discard, legacy callers, and Dispatcher budgets coherent | `tools/vnext_async_lifecycle/`, `tools/vnext/async_lifecycle_policy.toml` |
+| `python3 -m unittest tools.test_vnext_ci_wiring -v` | Pass: 15 tests | `.github/workflows/consistency-checks.yml`, `tools/pre_release.py` |
+| `python3 -m unittest tools.test_check_surface_policy -v` | Pass: 126 tests | `tools/check_surface_policy.py` |
+| `python3 tools/test_legacy_surface_policy.py -v` | Pass: 27 tests | `tools/vnext/legacy_surface_allowance.toml` |
+| `python3 tools/check_adr_supersession.py` | Pass: replacement, amendment, active-domain, and alignment graph coherent | ADRs 0335, 0336, and 0339 |
+| `python3 tools/check_adr_numbers.py` | Pass | ADR index |
+| `python3 .agents/skills/fret_skills.py validate --strict --check-anchors --check-symbols` | Pass: 19 skills checked | `.agents/skills/` |
+| `python3 tools/check_workstream_catalog.py` | Pass: 544 dedicated directories and 47 standalone notes | `docs/workstreams/README.md` |
+| `python3 tools/check_layering.py` | Pass: 102 package roles and declared dependency edges checked | `docs/dependency-policy.md` |
+| `python3 tools/check_vnext_topology.py` | Pass: 102 classified packages; 22 app-only packages have explicit CI profiles | `tools/vnext/package_disposition.toml` |
+| `python3 tools/check_surface_policy.py --compare-ref 357e06e29eed6ad78967e2c0973145e0e807ab7f` | Pass: no old-surface allowance growth; Query's Model allowance shrank | `tools/vnext/legacy_surface_allowance.toml` |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 357e06e29e --verify-compiled-inventory` | Pass: immutable mechanism baseline and compiled inventory preserved | `tools/vnext/mechanism_baseline.toml` |
+| `cargo tree -p fret-runtime -e normal --depth 1` | Pass: no application, backend, renderer, host, Subsecond, Query, Mutation, or ecosystem dependency | `crates/fret-runtime/Cargo.toml` |
+| `python3 tools/report_largest_files.py --top 30 --min-lines 800` | Reviewed: no U6 file enters the workspace top 30; legacy Query/Mutation and the mixed executor remain U21 deletion/migration surfaces | U6 production modules |
+| `cargo fmt --all -- --check` | Pass | Workspace |
+| `git diff --check` | Pass | Working tree |
+
+### Scenario closure
+
+1. Queued work cancels without user invocation, running cooperative work observes cancellation and
+   destroys old-epoch values before acknowledgement, and a non-cooperative deadline returns a
+   bounded restart outcome naming the owner and Task while no patch-engine call exists in U6.
+2. Task terminal publication is independent of the reentrant wake hint. Poll, future-drop,
+   output-drop, waker clone/wake/drop, notifier, and panic-payload failures either acknowledge only
+   after destruction or retain a poisoned census blocker. Completed non-`Clone` output moves by
+   value into Application-owned state through one validated dispatch.
+3. Subscription close rejects callback entry, waits for an active callback lease and asynchronous
+   unregister driver, acknowledges unregister destruction before quiescence, and rejects later
+   wakes. Factory, poll, unregister, notifier, and drop failures preserve the first restart reason
+   without forging zero.
+4. TaskGroup and Extension teardown close descendants first, cancel all Task and Subscription
+   records, continue sibling cleanup after user destructor panic, and either issue one
+   `QuiescenceProof` or a sticky bounded restart. Failed activation cleanup cannot replace the
+   primary typed error or panic payload.
+5. Origin-bearing platform completion and Task ingress reject closed, foreign, stale, and reused
+   identities before callback dispatch. An uncancellable OS operation may finish, but its payload
+   cannot reach a new-epoch handler through a reused token.
+6. Opaque managed drivers are created only by Task/Subscription tickets. Tokio retains accepted
+   drivers in a `JoinSet` until complete exit; wasm shares a linearized admission fence across
+   managed and legacy lanes and honestly returns `DrainUnsupported`. `Dispatcher` and managed
+   `FutureSpawner` are unsafe process-lifetime trust boundaries whose exact method sets are frozen.
+7. Query and Mutation reserve runtime/model tokens before exposing work to a synchronous spawner,
+   attach a late handle only while the token remains current, and retire it otherwise. Reentrant
+   completion cannot strand Query in Loading or leave a phantom Mutation active entry, and Query
+   no longer performs an O(Q*R) retired-task scan from every hook render.
+
+### Contract and migration boundary
+
+- `QuiescenceProof` proves the named owner subtree's registered work has acknowledged destruction.
+  It is not U10's `LiveCodeSafePoint`, single-use teardown capability, `OldEpochZeroProof`, manifest
+  authorization, or permission to call a patch engine.
+- `Dispatcher` and managed `FutureSpawner` remain extensible only through an explicit unsafe
+  process-lifetime implementation contract. U13 owns the final native host adapter and its outer
+  join/wake mechanics; U10 must still combine U6 work quiescence with every other carrier category.
+- Wasm closes admission but cannot prove an in-process driver drain. `DrainUnsupported` remains an
+  honest restart/full-reload outcome until U19's deterministic web host contract.
+- Query and Mutation still use the explicitly named `LegacyFutureSpawner`/`BackgroundTask` lane.
+  ADR 0339 freezes their Resource-native target; U21 owns replacement and deletion rather than
+  presenting this U6 bridge as the final application-state API.
+- The current launch-layer platform-completion transport remains a legacy host path until U13. U6
+  supplies the origin-checked runtime envelope and stale-result tests, not a claim that the old host
+  is already the final native boundary.
+- Removed toast/Sonner forwarding surfaces were unowned fire-and-forget compatibility policy, not
+  GPU UI mechanisms. The policy layer can be rebuilt later on owner-bound Task/Subscription APIs;
+  no forwarding compatibility implementation remains as a vNext deliverable.
+
+### U6 review closeout
+
+The full independent review found and closed unsafe-boundary forgery, wasm post-close admission,
+borrowed-only Task completion, secondary activation-cleanup panic replacement, Query render-path
+retired-task scans, Query and Mutation synchronous completion races, receiver-name and ignored-result
+checker bypasses, cfg-gated or publicly constructible managed-driver spoofing, a generic `.detach()`
+false positive, and managed-versus-legacy documentation mismatches. The final local audit also made
+trusted trait method sets exact, removed test-only old-surface growth instead of widening its ledger,
+and made release clippy reject no debug-only imports. No actionable review finding remains.
+
+The remaining risks are bounded and assigned: TaskControl atomics have extensive ordered and real
+threaded race coverage but no Loom model; wasm admission is unit-tested while full browser reload
+belongs to U19; Query/Mutation and the mixed raw-future adapter remain U21 migration surfaces. Their
+large legacy files were not split merely to make this unit's line counts smaller because U21 deletes
+or replaces those ownership paths. A durable module split should follow U7/U8's concrete UI boundary
+or U21's final Resource-native API, not preserve the bridge as a polished second architecture.
+
+### U6 closeout
+
+- All seven U6 scenarios and applicable debug, release, doctest, clippy, async-source, ADR, skill,
+  catalog, layering, topology, old-surface, mechanism, formatting, and dependency gates have
+  observed passing results.
+- M1 is complete: the portable runtime now owns generational identity, scoped Resources,
+  transactional Extensions, and acknowledged Task/Subscription quiescence without importing an
+  application container, backend, renderer, host, Subsecond, or legacy Query/Mutation package.
+- U7 may now remove legacy application-container generic propagation and merge the portable UI/runtime
+  integration boundary while preserving the frozen mechanism behavior.
 
 ## Review tail
 

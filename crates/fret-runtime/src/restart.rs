@@ -1,5 +1,8 @@
 use crate::extension::ExtensionRestartReason;
-use crate::owner::OwnerError;
+use crate::owner::{OwnerError, OwnerId};
+use crate::subscription::SubscriptionId;
+use crate::task::TaskId;
+use crate::task_group::QuiescenceRestartReason;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RuntimeGate {
@@ -15,11 +18,40 @@ pub(crate) enum RuntimeGate {
 #[non_exhaustive]
 pub enum RuntimeRestartReason {
     Extension(ExtensionRestartReason),
+    Quiescence(QuiescenceRestartReason),
+    TaskPanicked {
+        owner: OwnerId,
+        task: TaskId,
+    },
+    TaskDispatchPanicked {
+        owner: OwnerId,
+        task: TaskId,
+    },
+    SubscriptionCallbackPanicked {
+        owner: OwnerId,
+        subscription: SubscriptionId,
+    },
+    SubscriptionDriverFailed {
+        owner: OwnerId,
+        subscription: SubscriptionId,
+    },
+    PlatformCompletionDispatchPanicked {
+        owner: OwnerId,
+    },
+    AsyncWorkAccounting {
+        owner: OwnerId,
+    },
 }
 
 impl From<ExtensionRestartReason> for RuntimeRestartReason {
     fn from(reason: ExtensionRestartReason) -> Self {
         Self::Extension(reason)
+    }
+}
+
+impl From<QuiescenceRestartReason> for RuntimeRestartReason {
+    fn from(reason: QuiescenceRestartReason) -> Self {
+        Self::Quiescence(reason)
     }
 }
 

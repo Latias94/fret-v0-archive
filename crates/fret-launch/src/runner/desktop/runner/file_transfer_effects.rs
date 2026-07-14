@@ -3,7 +3,8 @@ use fret_platform::external_drop::ExternalDropProvider as _;
 use fret_platform::file_dialog::FileDialogProvider as _;
 use fret_platform_native::external_drop::NativeExternalDrop;
 use fret_platform_native::file_dialog::NativeFileDialog;
-use fret_runtime::{PlatformCapabilities, PlatformCompletion};
+use fret_runtime::PlatformCapabilities;
+use fret_runtime::platform_completion::PlatformCompletionPayload;
 
 use super::{WinitAppDriver, WinitRunner};
 
@@ -22,7 +23,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
         if let Some(paths) = self.external_drop.paths(token).map(|p| p.to_vec())
             && self.spawn_platform_completion_task(window, move || {
                 let event = NativeExternalDrop::read_paths(token, paths, limits);
-                PlatformCompletion::ExternalDropData(event)
+                PlatformCompletionPayload::ExternalDropData(event)
             })
         {
             return;
@@ -50,7 +51,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
         if let Some(paths) = self.external_drop.paths(token).map(|p| p.to_vec())
             && self.spawn_platform_completion_task(window, move || {
                 let event = NativeExternalDrop::read_paths(token, paths, limits);
-                PlatformCompletion::ExternalDropData(event)
+                PlatformCompletionPayload::ExternalDropData(event)
             })
         {
             return;
@@ -83,13 +84,13 @@ impl<D: WinitAppDriver> WinitRunner<D> {
             Ok(Some(selection)) => {
                 self.deliver_platform_completion_now(
                     window,
-                    PlatformCompletion::FileDialogSelection(selection),
+                    PlatformCompletionPayload::FileDialogSelection(selection),
                 );
             }
             Ok(None) => {
                 self.deliver_platform_completion_now(
                     window,
-                    PlatformCompletion::FileDialogCanceled,
+                    PlatformCompletionPayload::FileDialogCanceled,
                 );
             }
             Err(err) => {
@@ -120,7 +121,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
         if let Some(paths) = self.file_dialog.paths(token).map(|p| p.to_vec())
             && self.spawn_platform_completion_task(window, move || {
                 let data = NativeFileDialog::read_paths(token, paths, limits);
-                PlatformCompletion::FileDialogData(data)
+                PlatformCompletionPayload::FileDialogData(data)
             })
         {
             return;
@@ -129,7 +130,10 @@ impl<D: WinitAppDriver> WinitRunner<D> {
         let Some(data) = self.file_dialog.read_all(token, limits) else {
             return;
         };
-        self.deliver_platform_completion_now(window, PlatformCompletion::FileDialogData(data));
+        self.deliver_platform_completion_now(
+            window,
+            PlatformCompletionPayload::FileDialogData(data),
+        );
     }
 
     pub(super) fn handle_file_dialog_read_all_with_limits(
@@ -156,7 +160,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
         if let Some(paths) = self.file_dialog.paths(token).map(|p| p.to_vec())
             && self.spawn_platform_completion_task(window, move || {
                 let data = NativeFileDialog::read_paths(token, paths, limits);
-                PlatformCompletion::FileDialogData(data)
+                PlatformCompletionPayload::FileDialogData(data)
             })
         {
             return;
@@ -165,7 +169,10 @@ impl<D: WinitAppDriver> WinitRunner<D> {
         let Some(data) = self.file_dialog.read_all(token, limits) else {
             return;
         };
-        self.deliver_platform_completion_now(window, PlatformCompletion::FileDialogData(data));
+        self.deliver_platform_completion_now(
+            window,
+            PlatformCompletionPayload::FileDialogData(data),
+        );
     }
 
     pub(super) fn handle_file_dialog_release(&mut self, token: fret_core::FileDialogToken) {

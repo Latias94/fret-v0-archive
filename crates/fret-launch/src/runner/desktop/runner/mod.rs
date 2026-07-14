@@ -52,9 +52,8 @@ use fret_platform_native::file_dialog::NativeFileDialog;
 use fret_platform_native::open_url::NativeOpenUrl;
 use fret_render::{Renderer, SurfaceState, WgpuContext};
 use fret_runner_winit::accessibility;
-use fret_runtime::{
-    FrameId, PlatformCapabilities, PlatformCompletion, TickId, WindowStyleRequest, WindowZLevel,
-};
+use fret_runtime::platform_completion::PlatformCompletionPayload;
+use fret_runtime::{FrameId, PlatformCapabilities, TickId, WindowStyleRequest, WindowZLevel};
 use slotmap::SlotMap;
 use tracing::error;
 use winit::{
@@ -631,7 +630,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
 
     fn spawn_platform_completion_task<F>(&self, window: fret_core::AppWindowId, task: F) -> bool
     where
-        F: FnOnce() -> PlatformCompletion + Send + 'static,
+        F: FnOnce() -> PlatformCompletionPayload + Send + 'static,
     {
         let Some(_proxy) = self.event_loop_proxy.clone() else {
             return false;

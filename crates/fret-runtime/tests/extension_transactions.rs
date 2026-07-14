@@ -2,6 +2,8 @@ use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
+mod support;
+
 use fret_core::{KeyCode, Modifiers};
 use fret_runtime::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
 use fret_runtime::keymap::{Binding, PlatformFilter};
@@ -77,6 +79,14 @@ struct PanicHandlerDrop;
 impl Drop for PanicHandlerDrop {
     fn drop(&mut self) {
         panic!("injected activation cleanup panic");
+    }
+}
+
+struct PanicTaskOutput;
+
+impl Drop for PanicTaskOutput {
+    fn drop(&mut self) {
+        panic!("injected activation task cleanup panic");
     }
 }
 
@@ -314,7 +324,7 @@ fn optional_dependencies_allow_absence_but_reject_an_incompatible_present_provid
         |_| {},
     );
     app.install_extension(optional).unwrap();
-    app.uninstall_extension(EXTENSION_B).unwrap();
+    support::uninstall(&mut app, EXTENSION_B).unwrap();
 
     let provider = finish(manifest(EXTENSION_A, "provider", 0), |_| {});
     let optional = finish(
@@ -420,7 +430,7 @@ fn explicit_override_is_one_commit_and_uninstall_restores_the_prior_provider() {
         "B"
     );
 
-    app.uninstall_extension(EXTENSION_B).unwrap();
+    support::uninstall(&mut app, EXTENSION_B).unwrap();
     assert_eq!(
         app.extension_command(&CommandId::from("test.shared"))
             .unwrap()
@@ -429,7 +439,7 @@ fn explicit_override_is_one_commit_and_uninstall_restores_the_prior_provider() {
             .as_ref(),
         "A"
     );
-    app.uninstall_extension(EXTENSION_A).unwrap();
+    support::uninstall(&mut app, EXTENSION_A).unwrap();
     assert_eq!(app.extension_graph_fingerprint(), initial);
 }
 
@@ -540,7 +550,7 @@ fn keymap_and_menu_overrides_publish_only_the_winner_then_restore_the_provider()
     assert_eq!(menus.len(), 1);
     assert_eq!(menus[0].provider(), EXTENSION_B);
 
-    app.uninstall_extension(EXTENSION_B).unwrap();
+    support::uninstall(&mut app, EXTENSION_B).unwrap();
     let keymaps = app.extension_keymap_entries();
     assert_eq!(keymaps.len(), 1);
     assert_eq!(keymaps[0].provider(), EXTENSION_A);
@@ -680,7 +690,7 @@ fn rejected_resource_batch_returns_typed_value_for_retry_and_one_final_drop() {
         .unwrap();
     app.install_extension(extension).unwrap();
     assert_eq!(drops.get(), 0);
-    app.uninstall_extension(EXTENSION_A).unwrap();
+    support::uninstall(&mut app, EXTENSION_A).unwrap();
     assert_eq!(drops.get(), 1);
     app.close_workspace_scope(workspace, WorkspaceClosePolicy::CloseWindows)
         .unwrap();
@@ -773,7 +783,7 @@ fn exact_scope_contribution_uses_stable_target_and_must_be_uninstalled_before_sc
         ),
         Err(ResourceError::ExtensionContributions { scope: workspace })
     );
-    app.uninstall_extension(EXTENSION_A).unwrap();
+    support::uninstall(&mut app, EXTENSION_A).unwrap();
     app.close_workspace_scope(
         workspace,
         fret_runtime::resource::WorkspaceClosePolicy::CloseWindows,
@@ -809,7 +819,7 @@ fn rejected_exact_window_resource_close_leaves_the_window_open() {
     );
     app.reattach_window_scope(window, None).unwrap();
 
-    app.uninstall_extension(EXTENSION_A).unwrap();
+    support::uninstall(&mut app, EXTENSION_A).unwrap();
     app.close_window_scope(window).unwrap();
 }
 
@@ -850,7 +860,7 @@ fn rejected_window_point_workspace_close_leaves_every_scope_open() {
     assert_eq!(app.window_workspace(window).unwrap(), Some(workspace));
     app.reattach_window_scope(window, Some(workspace)).unwrap();
 
-    app.uninstall_extension(EXTENSION_A).unwrap();
+    support::uninstall(&mut app, EXTENSION_A).unwrap();
     app.close_workspace_scope(workspace, WorkspaceClosePolicy::CloseWindows)
         .unwrap();
 }
@@ -893,7 +903,7 @@ fn rejected_workspace_point_detach_leaves_window_attachment_unchanged() {
     assert_eq!(app.attached_windows(workspace).unwrap(), vec![window]);
     app.reattach_window_scope(window, Some(workspace)).unwrap();
 
-    app.uninstall_extension(EXTENSION_A).unwrap();
+    support::uninstall(&mut app, EXTENSION_A).unwrap();
     app.close_workspace_scope(workspace, WorkspaceClosePolicy::DetachWindows)
         .unwrap();
     assert_eq!(app.window_workspace(window).unwrap(), None);
@@ -932,7 +942,7 @@ fn extension_handler_activation_requires_a_declared_single_use_capability() {
             Ok(handler)
         })
         .unwrap();
-    app.uninstall_extension(EXTENSION_A).unwrap();
+    support::uninstall(&mut app, EXTENSION_A).unwrap();
     assert!(app.invoke_handler(handler, route).is_err());
 }
 
@@ -1076,6 +1086,50 @@ fn activation_cleanup_panic_cannot_replace_the_first_restart_reason() {
 }
 
 #[test]
+fn activation_task_cleanup_panic_preserves_the_primary_typed_error() {
+    let mut app = Application::new();
+    let task_contribution = ContributionId::from_u128(0x23d);
+    let undeclared_contribution = ContributionId::from_u128(0x23e);
+    let extension = finish(manifest(EXTENSION_A, "extension-a", 0), |registrar| {
+        registrar
+            .declare_owned_capability(
+                task_contribution,
+                fret_runtime::ExtensionContributionKind::Task,
+            )
+            .unwrap();
+    });
+    let mut commit = app.install_extension(extension).unwrap();
+    let activation = commit.take_activation(EXTENSION_A).unwrap();
+    let owner = activation.owner();
+    let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
+
+    let result = app.activate_extension(activation, |cx| {
+        let (_task, ticket) =
+            cx.register_task::<PanicTaskOutput>(task_contribution, "activation cleanup task")?;
+        support::run_task_inline(ticket, |_| PanicTaskOutput);
+        cx.register_handler(undeclared_contribution, route, |_| {})
+            .map(|_| ())
+    });
+
+    assert!(matches!(
+        result,
+        Err(fret_runtime::ExtensionActivationError::Extension(
+            ExtensionError::CapabilityNotDeclared { contribution, .. }
+        )) if contribution == undeclared_contribution
+    ));
+    assert_eq!(
+        app.extension_restart_reason(),
+        Some(ExtensionRestartReason::ActivationFailed {
+            extension: EXTENSION_A
+        })
+    );
+    assert_eq!(
+        app.owner_state(owner),
+        Ok(fret_runtime::owner::OwnerState::Poisoned)
+    );
+}
+
+#[test]
 fn fresh_install_requires_a_safe_point_before_opening_an_owner() {
     let mut app = Application::new();
     let frame = app
@@ -1120,6 +1174,6 @@ fn public_unregister_cannot_reopen_an_extension_generation_capability() {
         Err(fret_runtime::handler::HandlerError::ExtensionCapabilityRequired)
     );
     app.invoke_handler(first, route).unwrap();
-    app.uninstall_extension(EXTENSION_A).unwrap();
+    support::uninstall(&mut app, EXTENSION_A).unwrap();
     assert!(app.invoke_handler(first, route).is_err());
 }

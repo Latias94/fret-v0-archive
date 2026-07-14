@@ -49,7 +49,7 @@ fret-ui = { path = "../../crates/fret-ui", features = ["compat-retained-widgets"
 fret-markdown = { path = "../../ecosystem/fret-markdown" }
 fret-node = { path = "../../ecosystem/fret-node" }
 fret-editor = { path = "../fret-editor" }
-fret-executor = { path = "../../ecosystem/fret-executor" }
+fret-executor = { path = "../../ecosystem/fret-executor", features = ["tokio"] }
 fret-query = { path = "../../ecosystem/fret-query", features = ["ui"] }
 fret-router = { path = "../../ecosystem/fret-router", features = ["query-integration"] }
 fret-router-ui = { path = "../../ecosystem/fret-router-ui" }

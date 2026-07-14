@@ -48,7 +48,6 @@
 //!   plus advanced hooks under `fret_ui_shadcn::advanced::{...}` for environment syncing and
 //!   `UiServices`-boundary integration.
 //! - `chart`: opt into chart-specific shadcn recipes backed by `fret-chart`.
-//! - `executor-integration`: opt into executor-backed async recipe helpers.
 //! - `state-selector`, `state-query`: opt-in state helpers used by some recipes/demos.
 
 mod a11y_modal;
@@ -542,10 +541,6 @@ pub mod facade {
     pub use crate::sonner::{
         Sonner, ToastAction, ToastIconOverride, ToastIconOverrides, ToastId, ToastMessageOptions,
         ToastOffset, ToastPosition, ToastPromise, ToastRequest, ToastVariant, Toaster,
-    };
-    #[cfg(feature = "executor-integration")]
-    pub use crate::sonner::{
-        ToastPromiseAsyncOptions, ToastPromiseHandle, ToastPromiseUnwrapError,
     };
     pub use crate::spinner::Spinner;
     #[cfg(feature = "state-selector")]

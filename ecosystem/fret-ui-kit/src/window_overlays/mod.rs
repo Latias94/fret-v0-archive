@@ -52,9 +52,8 @@ pub use requests::{
 pub use toast::{
     DEFAULT_MAX_TOASTS, DEFAULT_SWIPE_DRAGGING_THRESHOLD_PX, DEFAULT_SWIPE_MAX_DRAG_PX,
     DEFAULT_SWIPE_THRESHOLD_PX, DEFAULT_TOAST_DURATION, DEFAULT_VISIBLE_TOASTS, ToastAction,
-    ToastAsyncMsg, ToastAsyncQueueHandle, ToastId, ToastPosition, ToastRequest, ToastStore,
-    ToastSwipeConfig, ToastSwipeDirection, ToastVariant, dismiss_all_toasts_action,
-    dismiss_toast_action, toast_action, toast_async_queue, toast_store,
+    ToastId, ToastPosition, ToastRequest, ToastStore, ToastSwipeConfig, ToastSwipeDirection,
+    ToastVariant, dismiss_all_toasts_action, dismiss_toast_action, toast_action, toast_store,
 };
 
 #[allow(unused_imports)]

@@ -271,11 +271,11 @@ pub use overlay_controller::{
     OverlayStackEntryKind, ToastLayerSpec, WindowOverlayStackEntry, WindowOverlayStackSnapshot,
 };
 pub use window_overlays::{
-    DEFAULT_MAX_TOASTS, DEFAULT_TOAST_DURATION, DEFAULT_VISIBLE_TOASTS, ToastAction, ToastAsyncMsg,
-    ToastAsyncQueueHandle, ToastButtonStyle, ToastDescription, ToastDuration, ToastIconButtonStyle,
-    ToastIconOverride, ToastIconOverrides, ToastId, ToastLayerStyle, ToastOffset, ToastPosition,
-    ToastRequest, ToastStore, ToastSwipeConfig, ToastSwipeDirection, ToastSwipeDirections,
-    ToastTextStyle, ToastVariant, ToastVariantColors, ToastVariantPalette, toast_async_queue,
+    DEFAULT_MAX_TOASTS, DEFAULT_TOAST_DURATION, DEFAULT_VISIBLE_TOASTS, ToastAction,
+    ToastButtonStyle, ToastDescription, ToastDuration, ToastIconButtonStyle, ToastIconOverride,
+    ToastIconOverrides, ToastId, ToastLayerStyle, ToastOffset, ToastPosition, ToastRequest,
+    ToastStore, ToastSwipeConfig, ToastSwipeDirection, ToastSwipeDirections, ToastTextStyle,
+    ToastVariant, ToastVariantColors, ToastVariantPalette,
 };
 
 pub use window_overlays::TOAST_VIEWPORT_FOCUS_COMMAND;

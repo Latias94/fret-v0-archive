@@ -1,6 +1,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+mod support;
+
 use fret_runtime::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
 use fret_runtime::{
     Application, Cascade, ContributionId, ContributionMode, Extension, ExtensionContributionKind,
@@ -82,7 +84,7 @@ fn uninstall_without_cascade_names_dependents_and_mutates_nothing() {
     let before = app.extension_graph_fingerprint();
     let revision = app.extension_graph_revision();
 
-    let error = app.uninstall_extension(EXTENSION_A).unwrap_err();
+    let error = support::uninstall(&mut app, EXTENSION_A).unwrap_err();
 
     assert_eq!(
         error,
@@ -139,7 +141,7 @@ fn retained_extension_point_entries_revalidate_their_provider_origin_on_decode()
         ),
         0
     );
-    app.uninstall_extension(EXTENSION_A).unwrap();
+    support::uninstall(&mut app, EXTENSION_A).unwrap();
     assert!(entry.decode(&app).is_err());
 }
 
@@ -218,8 +220,7 @@ fn cascade_tears_down_reverse_topology_and_restores_empty_fingerprint() {
         .unwrap();
     app.take_resource_changes();
 
-    app.uninstall_extension_cascade(EXTENSION_A, Cascade::Dependents)
-        .unwrap();
+    support::uninstall_cascade(&mut app, EXTENSION_A, Cascade::Dependents).unwrap();
 
     assert_eq!(&*order.borrow(), &["c", "b", "a"]);
     assert_eq!(app.extension_graph_fingerprint(), initial);
@@ -252,8 +253,7 @@ fn cascade_tears_down_reverse_topology_and_restores_empty_fingerprint() {
         })
         .unwrap();
     app.invoke_handler(replacement_handler, route).unwrap();
-    app.uninstall_extension_cascade(EXTENSION_A, Cascade::Dependents)
-        .unwrap();
+    support::uninstall_cascade(&mut app, EXTENSION_A, Cascade::Dependents).unwrap();
     assert_eq!(app.census().owner_total(activation_owner), 0);
 }
 
@@ -463,7 +463,7 @@ fn exclusive_point_override_replaces_visibility_and_uninstall_restores_provider(
         ))
     ));
 
-    app.uninstall_extension(EXTENSION_B).unwrap();
+    support::uninstall(&mut app, EXTENSION_B).unwrap();
     let visible = app
         .extension_point_contributions(scope, EXCLUSIVE_PANEL)
         .unwrap();
@@ -508,6 +508,6 @@ fn optional_dependency_does_not_block_provider_uninstall() {
     app.install_extensions(vec![extension_b, extension_a])
         .unwrap();
 
-    app.uninstall_extension(EXTENSION_A).unwrap();
+    support::uninstall(&mut app, EXTENSION_A).unwrap();
     assert_eq!(app.extension_graph_fingerprint().extension_count(), 1);
 }

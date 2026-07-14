@@ -1,6 +1,4 @@
 use std::collections::HashMap;
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -12,11 +10,12 @@ use fret::app::{
 };
 use fret::children::UiElementSinkExt as _;
 use fret::query::{
-    CancellationToken, FutureSpawner, FutureSpawnerHandle, QueryCancelMode, QueryError, QueryKey,
+    CancellationToken, LegacyFutureSpawnerHandle, QueryCancelMode, QueryError, QueryKey,
     QueryPolicy, QuerySnapshotEntry, QueryState, QueryStatus,
 };
 use fret::scroll::ScrollHandle;
 use fret::style::ThemeSnapshot;
+use fret_executor::TokioSpawner;
 use fret_ui_kit::IntoUiElementInExt as _;
 use fret_ui_kit::declarative::QueryHandleWatchExt as _;
 use fret_ui_kit::declarative::UiElementTestIdExt as _;
@@ -138,15 +137,6 @@ struct TokioRuntimeGlobal {
     _rt: Arc<tokio::runtime::Runtime>,
 }
 
-#[derive(Clone)]
-struct TokioHandleSpawner(tokio::runtime::Handle);
-
-impl FutureSpawner for TokioHandleSpawner {
-    fn spawn_send(&self, fut: Pin<Box<dyn Future<Output = ()> + Send + 'static>>) {
-        let _ = self.0.spawn(fut);
-    }
-}
-
 fn install_tokio_spawner(app: &mut App) {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_time()
@@ -154,8 +144,8 @@ fn install_tokio_spawner(app: &mut App) {
         .expect("failed to build tokio runtime");
     let rt = Arc::new(rt);
 
-    let spawner: FutureSpawnerHandle = Arc::new(TokioHandleSpawner(rt.handle().clone()));
-    app.set_global::<FutureSpawnerHandle>(spawner);
+    let spawner: LegacyFutureSpawnerHandle = Arc::new(TokioSpawner::new(rt.handle().clone()));
+    app.set_global::<LegacyFutureSpawnerHandle>(spawner);
     app.set_global::<TokioRuntimeGlobal>(TokioRuntimeGlobal { _rt: rt });
 }
 

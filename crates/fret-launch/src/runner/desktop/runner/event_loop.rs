@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{ActiveEventLoop, WinitAppDriver, WinitRunner};
 use fret_core::time::{Duration, Instant};
-use fret_runtime::PlatformCompletion;
+use fret_runtime::platform_completion::PlatformCompletionPayload;
 use winit::event_loop::ControlFlow;
 
 #[cfg(target_os = "macos")]
@@ -29,7 +29,7 @@ pub fn windows_msg_hook(msg: *const std::ffi::c_void) -> bool {
 pub enum RunnerUserEvent {
     PlatformCompletion {
         window: fret_core::AppWindowId,
-        completion: PlatformCompletion,
+        completion: PlatformCompletionPayload,
     },
     #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
     AssetReloadWake,

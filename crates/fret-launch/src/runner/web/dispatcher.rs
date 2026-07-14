@@ -101,7 +101,9 @@ impl WebDispatcher {
     }
 }
 
-impl Dispatcher for WebDispatcherInner {
+// SAFETY: The web dispatcher and its microtask/event callbacks are host-owned process-lifetime
+// code; submitted Runnables are queued or dropped directly without patch-domain wrappers.
+unsafe impl Dispatcher for WebDispatcherInner {
     fn dispatch_on_main_thread(&self, task: Runnable) {
         if !self.alive.load(Ordering::SeqCst) {
             return;

@@ -37,6 +37,7 @@ pub mod command_dispatch_diagnostics;
 pub mod commands;
 pub mod docking_settings;
 pub mod drag;
+mod driver_exit;
 pub mod effect;
 pub mod entity;
 pub mod execution;
@@ -53,6 +54,7 @@ pub mod interaction_diagnostics;
 pub mod keymap;
 pub mod menu;
 pub mod model;
+mod origin;
 pub mod origin_queue;
 pub mod owner;
 pub mod platform_completion;
@@ -72,6 +74,11 @@ pub mod runner_window_style_diagnostics;
 pub mod shortcut_routing_diagnostics;
 mod stable_id;
 pub mod strict_runtime;
+pub mod subscription;
+mod subscription_driver;
+pub mod task;
+mod task_future;
+pub mod task_group;
 pub mod text_interaction_settings;
 pub mod time;
 pub mod ui_host;
@@ -148,7 +155,8 @@ pub use extension::{
     ExtensionMenuEntry, ExtensionPoint, ExtensionPointCardinality, ExtensionPointDecodeError,
     ExtensionPointEntry, ExtensionPointError, ExtensionPointId, ExtensionPointOrdering,
     ExtensionRegistrar, ExtensionRestartReason, ExtensionScopeTarget, ExtensionStageError,
-    ExtensionVersion, ExtensionVersionReq, RejectedExtensions, RejectedResourceContribution,
+    ExtensionTransaction, ExtensionVersion, ExtensionVersionReq, RejectedExtensions,
+    RejectedResourceContribution,
 };
 pub use font_bootstrap::{
     FontCatalogUpdate, FontFamilyDefaultsPolicy, apply_font_catalog_update,
@@ -205,7 +213,6 @@ pub use model::{
     Model, ModelChangedDebugInfo, ModelCreatedDebugInfo, ModelCx, ModelHost, ModelId, ModelStore,
     ModelUpdateError, WeakModel,
 };
-pub use platform_completion::PlatformCompletion;
 pub use platform_text_input::{PlatformTextInputQuery, PlatformTextInputQueryResult, Utf16Range};
 pub use redraw_request_diagnostics::{
     RedrawRequestCallsiteCount, WindowRedrawRequestAggregateSnapshot,
@@ -250,6 +257,8 @@ pub use shortcut_routing_diagnostics::{
     ShortcutRoutingDecision, ShortcutRoutingOutcome, ShortcutRoutingPhase,
     WindowShortcutRoutingDiagnosticsStore,
 };
+pub use subscription::Subscription;
+pub use task::Task;
 pub use text_interaction_settings::TextInteractionSettings;
 pub use time::TickId;
 pub use ui_host::{CommandsHost, DragHost, EffectSink, GlobalsHost, ModelsHost, TimeHost, UiHost};

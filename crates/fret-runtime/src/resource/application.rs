@@ -626,7 +626,10 @@ impl Application {
     fn discard_resource_scope_owner(&mut self, owner: OwnerId) {
         self.begin_owner_close_internal(owner)
             .expect("a newly allocated Resource scope owner must be closable");
-        self.finish_owner_close_internal(owner)
+        let proof = self
+            .poll_owner_quiescence_internal(owner)
+            .expect("an empty Resource scope owner must be quiescent");
+        self.finish_owner_close_internal(owner, proof)
             .expect("an empty Resource scope owner must close immediately");
     }
 
@@ -649,6 +652,10 @@ impl Application {
                 }
             }
         }
+        let mut quiescence = Vec::with_capacity(owners.len());
+        for owner in &owners {
+            quiescence.push((*owner, self.poll_owner_quiescence_internal(*owner)?));
+        }
         for owner in &owners {
             self.preflight_owner_close(*owner)?;
         }
@@ -664,8 +671,8 @@ impl Application {
             .expect("a Resource scope close plan must contain an owner");
         self.runtime()
             .teardown_resource_scopes(failure_owner, &teardown_owners, &scopes)?;
-        for owner in owners {
-            self.finish_owner_close_internal(owner)?;
+        for (owner, proof) in quiescence {
+            self.finish_owner_close_internal(owner, proof)?;
         }
         self.runtime()
             .resource_scopes
@@ -1126,7 +1133,8 @@ mod tests {
         .unwrap();
 
         app.begin_owner_close_internal(parent).unwrap();
-        app.finish_owner_close_internal(parent).unwrap();
+        let proof = app.poll_owner_quiescence_internal(parent).unwrap();
+        app.finish_owner_close_internal(parent, proof).unwrap();
 
         assert_eq!(&*log.borrow(), &["child-resource", "parent-handler"]);
     }
@@ -1172,7 +1180,10 @@ mod tests {
         );
 
         app.begin_owner_close_internal(owner).unwrap();
-        let panic = catch_unwind(AssertUnwindSafe(|| app.finish_owner_close_internal(owner)));
+        let proof = app.poll_owner_quiescence_internal(owner).unwrap();
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            app.finish_owner_close_internal(owner, proof)
+        }));
 
         assert!(panic.is_err());
         assert_eq!(&*log.borrow(), &["first", "second", "third"]);

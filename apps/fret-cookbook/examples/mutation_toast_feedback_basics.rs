@@ -1,15 +1,14 @@
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
 use fret::app::LocalState;
 use fret::app::prelude::*;
 use fret::mutation::{
-    CancellationToken, FutureSpawner, FutureSpawnerHandle, MutationError, MutationHandle,
-    MutationPolicy, MutationState, MutationStatus,
+    CancellationToken, LegacyFutureSpawnerHandle, MutationError, MutationHandle, MutationPolicy,
+    MutationState, MutationStatus,
 };
 use fret::style::Space;
+use fret_executor::TokioSpawner;
 
 mod act {
     fret::actions!([
@@ -38,15 +37,6 @@ struct TokioRuntimeGlobal {
     _rt: Arc<tokio::runtime::Runtime>,
 }
 
-#[derive(Clone)]
-struct TokioHandleSpawner(tokio::runtime::Handle);
-
-impl FutureSpawner for TokioHandleSpawner {
-    fn spawn_send(&self, fut: Pin<Box<dyn Future<Output = ()> + Send + 'static>>) {
-        let _ = self.0.spawn(fut);
-    }
-}
-
 fn install_mutation_runtime(app: &mut App) {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_time()
@@ -54,8 +44,8 @@ fn install_mutation_runtime(app: &mut App) {
         .expect("failed to build tokio runtime");
     let rt = Arc::new(rt);
 
-    let spawner: FutureSpawnerHandle = Arc::new(TokioHandleSpawner(rt.handle().clone()));
-    app.set_global::<FutureSpawnerHandle>(spawner);
+    let spawner: LegacyFutureSpawnerHandle = Arc::new(TokioSpawner::new(rt.handle().clone()));
+    app.set_global::<LegacyFutureSpawnerHandle>(spawner);
     app.set_global::<TokioRuntimeGlobal>(TokioRuntimeGlobal { _rt: rt });
 }
 

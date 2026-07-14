@@ -72812,30 +72812,24 @@ root = "docs"
 path = "docs/adr/0225-query-lifecycle-and-cache-semantics-v1.md"
 rule = "host.ui-host"
 baseline = 1
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "0d28326886a771cb50a5140ca88cbf3178d54936c6470ee4565206a50087c975",
 ]
-allowance_fingerprints = [
-  "0d28326886a771cb50a5140ca88cbf3178d54936c6470ee4565206a50087c975",
-]
+allowance_fingerprints = []
 
 [[allowances]]
 root = "docs"
 path = "docs/adr/0225-query-lifecycle-and-cache-semantics-v1.md"
 rule = "state.model"
 baseline = 3
-allowance = 3
+allowance = 0
 baseline_fingerprints = [
   "85c5c59d79b1ef52779d6a554cfc8b693b5440ef9b4bcf19d3fd16a8fcca1293",
   "96a46de02e87838b79c06ab61f76f70da7197df4d966218c373f680de010140d",
   "dc00ab380a4cc056fade7e5af449bf3fe8c5d2e3dbad3f32fe84ecd3872b5c6b",
 ]
-allowance_fingerprints = [
-  "85c5c59d79b1ef52779d6a554cfc8b693b5440ef9b4bcf19d3fd16a8fcca1293",
-  "96a46de02e87838b79c06ab61f76f70da7197df4d966218c373f680de010140d",
-  "dc00ab380a4cc056fade7e5af449bf3fe8c5d2e3dbad3f32fe84ecd3872b5c6b",
-]
+allowance_fingerprints = []
 
 [[allowances]]
 root = "docs"
@@ -155240,7 +155234,7 @@ root = "ecosystem/fret-query"
 path = "ecosystem/fret-query/src/lib.rs"
 rule = "state.model"
 baseline = 12
-allowance = 12
+allowance = 11
 baseline_fingerprints = [
   "343ff313ba466144ebc9cf73382a76dabba0a4569b05c5f93a12e0a5498580d5",
   "343ff313ba466144ebc9cf73382a76dabba0a4569b05c5f93a12e0a5498580d5",
@@ -155262,7 +155256,6 @@ allowance_fingerprints = [
   "343ff313ba466144ebc9cf73382a76dabba0a4569b05c5f93a12e0a5498580d5",
   "670bb6b3bdd5d670b540eee40cd153ee6c0fe596935fce4d5304e9a839bb3124",
   "861ab682ef15f863a486e1e0874ba0f29347e7b810b8a25cca202d2ed5b51db0",
-  "cd7a506a35fdb1f6e0755b7fa714cc6d239b49e2576dea91f99dbf377ca56fe6",
   "cd7a506a35fdb1f6e0755b7fa714cc6d239b49e2576dea91f99dbf377ca56fe6",
   "de3d7549433e79f4bdcf73120bd38be3bbf7a87afd7cb9fd4ac7321b54f76e07",
   "de3d7549433e79f4bdcf73120bd38be3bbf7a87afd7cb9fd4ac7321b54f76e07",
@@ -197642,7 +197635,7 @@ root = "ecosystem/fret-ui-kit"
 path = "ecosystem/fret-ui-kit/src/window_overlays/tests/toast.rs"
 rule = "host.ui-tree-generic"
 baseline = 14
-allowance = 14
+allowance = 13
 baseline_fingerprints = [
   "0b773641707815fc82b31f338a366bf587fbe4a4140a564fa196dcdd73f83c03",
   "0b773641707815fc82b31f338a366bf587fbe4a4140a564fa196dcdd73f83c03",
@@ -197660,7 +197653,6 @@ baseline_fingerprints = [
   "0b773641707815fc82b31f338a366bf587fbe4a4140a564fa196dcdd73f83c03",
 ]
 allowance_fingerprints = [
-  "0b773641707815fc82b31f338a366bf587fbe4a4140a564fa196dcdd73f83c03",
   "0b773641707815fc82b31f338a366bf587fbe4a4140a564fa196dcdd73f83c03",
   "0b773641707815fc82b31f338a366bf587fbe4a4140a564fa196dcdd73f83c03",
   "0b773641707815fc82b31f338a366bf587fbe4a4140a564fa196dcdd73f83c03",
@@ -197713,7 +197705,7 @@ root = "ecosystem/fret-ui-kit"
 path = "ecosystem/fret-ui-kit/src/window_overlays/toast.rs"
 rule = "host.ui-host"
 baseline = 4
-allowance = 4
+allowance = 2
 baseline_fingerprints = [
   "3742bb2bd7138df877bb370990ef4998e784ed56afe29dc3a99c5ffba6c906ea",
   "6afc3a4894a5a2fa19a91cad19e37f5d0b7c6dfff39f9f8e44c632245ef8cb2a",
@@ -197722,9 +197714,7 @@ baseline_fingerprints = [
 ]
 allowance_fingerprints = [
   "3742bb2bd7138df877bb370990ef4998e784ed56afe29dc3a99c5ffba6c906ea",
-  "6afc3a4894a5a2fa19a91cad19e37f5d0b7c6dfff39f9f8e44c632245ef8cb2a",
   "71083a90010a184553e8a7c826344acf30f315565e94c78780737956027a38f6",
-  "cae5bafca07d8830631abfcbae712e17494f442edb16f1532611f14c84b36727",
 ]
 
 [[allowances]]
@@ -225270,7 +225260,7 @@ root = "ecosystem/fret-ui-shadcn"
 path = "ecosystem/fret-ui-shadcn/src/sonner.rs"
 rule = "compat.fret-app"
 baseline = 11
-allowance = 11
+allowance = 8
 baseline_fingerprints = [
   "0a68aef20af567d98aea1317a4de526986337c4b32e3a51fd130b5bb5fe6c543",
   "36c3dfc99921f0ac3e83dd3509a531c515b6a750468cc7db71b77183400e3591",
@@ -225292,9 +225282,6 @@ allowance_fingerprints = [
   "8b7cb74d043c7dced99df7b161e151ff6dde6237202e46ffdf97985ea4202689",
   "8b7cb74d043c7dced99df7b161e151ff6dde6237202e46ffdf97985ea4202689",
   "8b7cb74d043c7dced99df7b161e151ff6dde6237202e46ffdf97985ea4202689",
-  "8b7cb74d043c7dced99df7b161e151ff6dde6237202e46ffdf97985ea4202689",
-  "8b7cb74d043c7dced99df7b161e151ff6dde6237202e46ffdf97985ea4202689",
-  "8b7cb74d043c7dced99df7b161e151ff6dde6237202e46ffdf97985ea4202689",
   "df6af30d19ed3c115ee34f950e9e027c6289ca0637dea815b5ee3f005a98bc45",
 ]
 
@@ -225303,7 +225290,7 @@ root = "ecosystem/fret-ui-shadcn"
 path = "ecosystem/fret-ui-shadcn/src/sonner.rs"
 rule = "compat.fret-ui-kit"
 baseline = 13
-allowance = 13
+allowance = 11
 baseline_fingerprints = [
   "0f8e6b75dca9fd93044dd88944fbbcce116daa50447d0f71d039a7087d03b58e",
   "27dfb60efda5a36f6f1ccb4dc205eff28bfddfefbd528195c2b6625282567b87",
@@ -225320,10 +225307,8 @@ baseline_fingerprints = [
   "db027b103b6f9406806e738b4b00a695b008bad85bd698b0329d590f224b5fcd",
 ]
 allowance_fingerprints = [
-  "0f8e6b75dca9fd93044dd88944fbbcce116daa50447d0f71d039a7087d03b58e",
   "27dfb60efda5a36f6f1ccb4dc205eff28bfddfefbd528195c2b6625282567b87",
   "2dac1e9ceee0b8321dd4279c931149bd5770c833373167f05eae647a3b5a48c4",
-  "6254fbc55de21427b53e890aa2527544400246756e467b992f7c740c6259f9bc",
   "65252a724f2df26fcbcce76f11f2e1b79ccc2e9925837484f54e25cc025f102a",
   "79b762568723f077d4f0501a36835e1ee038da1dd59013de20376184064062db",
   "7b430654df49f33120d537f471d24366a19e8a41a44158f543f12ade80fd4bc1",

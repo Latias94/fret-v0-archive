@@ -1,6 +1,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+mod support;
+
 use fret_runtime::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
 use fret_runtime::{
     Application, ContributionId, Extension, ExtensionContributionKind, ExtensionError, ExtensionId,
@@ -102,7 +104,7 @@ fn replacement_validation_failure_keeps_v1_resource_and_graph_exactly_live() {
                 .unwrap();
         },
     );
-    let rejected = app.replace_extension(invalid_v2).unwrap_err();
+    let rejected = support::replace(&mut app, invalid_v2).unwrap_err();
 
     assert!(matches!(
         rejected.reason(),
@@ -148,7 +150,7 @@ fn successful_replacement_closes_v1_then_publishes_v2_once() {
             )
             .unwrap();
     });
-    let committed = app.replace_extension(v2).unwrap();
+    let committed = support::replace(&mut app, v2).unwrap();
 
     assert_eq!(committed.revision(), revision + 1);
     assert_eq!(app.extension_graph_revision(), revision + 1);
@@ -188,7 +190,7 @@ fn replacement_can_redeclare_an_exclusively_departing_resource_id() {
             )
             .unwrap();
     });
-    app.replace_extension(v2).unwrap();
+    support::replace(&mut app, v2).unwrap();
 
     assert_eq!(
         app.read_resource(scope, COUNTER_V2, |counter| counter.0.clone())
@@ -246,7 +248,7 @@ fn resource_drop_panic_is_caught_as_restart_required_and_never_opens_v2() {
             .unwrap();
     });
 
-    let rejected = app.replace_extension(v2).unwrap_err();
+    let rejected = support::replace(&mut app, v2).unwrap_err();
 
     assert!(matches!(
         rejected.reason(),
@@ -296,12 +298,14 @@ fn resource_drop_panic_is_caught_as_restart_required_and_never_opens_v2() {
         |_| {},
     );
     assert!(matches!(
-        app.replace_extension(replacement_b).unwrap_err().reason(),
+        support::replace(&mut app, replacement_b)
+            .unwrap_err()
+            .reason(),
         ExtensionError::RuntimeUnavailable(actual)
             if actual.restart_reason() == Some(&fret_runtime::RuntimeRestartReason::Extension(reason.clone()))
     ));
     assert!(matches!(
-        app.uninstall_extension(EXTENSION_B),
+        support::uninstall(&mut app, EXTENSION_B),
         Err(ExtensionError::RuntimeUnavailable(actual))
             if actual.restart_reason() == Some(&fret_runtime::RuntimeRestartReason::Extension(reason.clone()))
     ));
@@ -335,7 +339,7 @@ fn replacement_invalidates_v1_activation_and_opens_a_fresh_v2_handler_capability
             .declare_owned_capability(HANDLER_CONTRIBUTION, ExtensionContributionKind::Handler)
             .unwrap();
     });
-    let mut v2_commit = app.replace_extension(v2).unwrap();
+    let mut v2_commit = support::replace(&mut app, v2).unwrap();
 
     let v2_activation = v2_commit.take_activation(EXTENSION_A).unwrap();
     assert_eq!(app.census().owner_total(v1_owner), 0);

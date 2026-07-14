@@ -11,6 +11,8 @@ use crate::menu::{Menu, MenuRole};
 use crate::owner::{CodeOrigin, OwnerError, OwnerId};
 use crate::resource::{OwnedResourceDescriptor, ResourceError, ScopeId};
 use crate::restart::RuntimeEntryError;
+use crate::subscription::SubscriptionId;
+use crate::task::TaskId;
 
 use super::registrar::{
     CapabilityContribution, CommandContribution, KeymapContribution, MenuContribution,
@@ -354,7 +356,26 @@ pub(crate) struct LiveExtensionState {
 #[derive(Debug, Clone)]
 pub(crate) struct ActivatedCapabilities {
     owner: OwnerId,
-    handlers: BTreeMap<ContributionId, Option<HandlerId>>,
+    bindings: BTreeMap<ContributionId, CapabilityBinding>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CapabilityBinding {
+    Reserved(super::ExtensionContributionKind),
+    Handler(HandlerId),
+    Task(TaskId),
+    Subscription(SubscriptionId),
+}
+
+impl CapabilityBinding {
+    const fn kind(self) -> super::ExtensionContributionKind {
+        match self {
+            Self::Reserved(kind) => kind,
+            Self::Handler(_) => super::ExtensionContributionKind::Handler,
+            Self::Task(_) => super::ExtensionContributionKind::Task,
+            Self::Subscription(_) => super::ExtensionContributionKind::Subscription,
+        }
+    }
 }
 
 impl Default for LiveExtensionState {
@@ -438,18 +459,20 @@ impl ExtensionLedger {
             .entry(extension)
             .or_insert_with(|| ActivatedCapabilities {
                 owner,
-                handlers: BTreeMap::new(),
+                bindings: BTreeMap::new(),
             });
         if activated.owner != owner {
             return Err(ExtensionError::StaleActivation { extension });
         }
-        if activated.handlers.contains_key(&contribution) {
+        if activated.bindings.contains_key(&contribution) {
             return Err(ExtensionError::CapabilityAlreadyActivated {
                 extension,
                 contribution,
             });
         }
-        activated.handlers.insert(contribution, None);
+        activated
+            .bindings
+            .insert(contribution, CapabilityBinding::Reserved(kind));
         Ok(())
     }
 
@@ -460,6 +483,51 @@ impl ExtensionLedger {
         contribution: ContributionId,
         handler: HandlerId,
     ) -> Result<(), ExtensionError> {
+        self.bind_runtime_capability(
+            extension,
+            origin,
+            contribution,
+            CapabilityBinding::Handler(handler),
+        )
+    }
+
+    pub(crate) fn bind_task_capability(
+        &mut self,
+        extension: ExtensionId,
+        origin: crate::owner::CodeOrigin,
+        contribution: ContributionId,
+        task: TaskId,
+    ) -> Result<(), ExtensionError> {
+        self.bind_runtime_capability(
+            extension,
+            origin,
+            contribution,
+            CapabilityBinding::Task(task),
+        )
+    }
+
+    pub(crate) fn bind_subscription_capability(
+        &mut self,
+        extension: ExtensionId,
+        origin: crate::owner::CodeOrigin,
+        contribution: ContributionId,
+        subscription: SubscriptionId,
+    ) -> Result<(), ExtensionError> {
+        self.bind_runtime_capability(
+            extension,
+            origin,
+            contribution,
+            CapabilityBinding::Subscription(subscription),
+        )
+    }
+
+    fn bind_runtime_capability(
+        &mut self,
+        extension: ExtensionId,
+        origin: crate::owner::CodeOrigin,
+        contribution: ContributionId,
+        binding: CapabilityBinding,
+    ) -> Result<(), ExtensionError> {
         let activated = self.live.activated_capabilities.get_mut(&extension).ok_or(
             ExtensionError::CapabilityNotReserved {
                 extension,
@@ -469,19 +537,7 @@ impl ExtensionLedger {
         if activated.owner != origin.owner() {
             return Err(ExtensionError::StaleActivation { extension });
         }
-        let reserved = activated.handlers.get_mut(&contribution).ok_or(
-            ExtensionError::CapabilityNotReserved {
-                extension,
-                contribution,
-            },
-        )?;
-        if reserved.replace(handler).is_some() {
-            return Err(ExtensionError::CapabilityAlreadyActivated {
-                extension,
-                contribution,
-            });
-        }
-        Ok(())
+        bind_capability(activated, extension, contribution, binding.kind(), binding)
     }
 
     pub(crate) fn release_unbound_capability(
@@ -498,37 +554,45 @@ impl ExtensionLedger {
                 if activated.owner != origin.owner() {
                     return false;
                 }
-                activated.handlers.remove(&contribution);
-                activated.handlers.is_empty()
+                if matches!(
+                    activated.bindings.get(&contribution),
+                    Some(CapabilityBinding::Reserved(_))
+                ) {
+                    activated.bindings.remove(&contribution);
+                }
+                activated.bindings.is_empty()
             });
         if remove_extension {
             self.live.activated_capabilities.remove(&extension);
         }
     }
 
-    pub(crate) fn handler_capability(
-        &self,
-        handler: HandlerId,
-    ) -> Option<(ExtensionId, crate::owner::CodeOrigin, ContributionId)> {
-        self.live
+    pub(crate) fn release_handler_capability(&mut self, handler: HandlerId) {
+        self.release_capability(|binding| binding == CapabilityBinding::Handler(handler));
+    }
+
+    pub(crate) fn release_task_capability(&mut self, task: TaskId) {
+        self.release_capability(|binding| binding == CapabilityBinding::Task(task));
+    }
+
+    pub(crate) fn release_subscription_capability(&mut self, subscription: SubscriptionId) {
+        self.release_capability(|binding| binding == CapabilityBinding::Subscription(subscription));
+    }
+
+    fn release_capability(&mut self, matches: impl Fn(CapabilityBinding) -> bool) {
+        let found = self
+            .live
             .activated_capabilities
             .iter()
             .find_map(|(extension, activated)| {
                 activated
-                    .handlers
+                    .bindings
                     .iter()
-                    .find_map(|(contribution, candidate)| {
-                        (*candidate == Some(handler)).then_some((
-                            *extension,
-                            handler.origin(),
-                            *contribution,
-                        ))
+                    .find_map(|(contribution, binding)| {
+                        matches(*binding).then_some((*extension, *contribution))
                     })
-            })
-    }
-
-    pub(crate) fn release_handler_capability(&mut self, handler: HandlerId) {
-        let Some((extension, _, contribution)) = self.handler_capability(handler) else {
+            });
+        let Some((extension, contribution)) = found else {
             return;
         };
         let remove_extension = self
@@ -536,8 +600,8 @@ impl ExtensionLedger {
             .activated_capabilities
             .get_mut(&extension)
             .is_some_and(|activated| {
-                activated.handlers.remove(&contribution);
-                activated.handlers.is_empty()
+                activated.bindings.remove(&contribution);
+                activated.bindings.is_empty()
             });
         if remove_extension {
             self.live.activated_capabilities.remove(&extension);
@@ -557,6 +621,31 @@ impl ExtensionLedger {
             .map(|(extension, activated)| (*extension, activated.clone()))
             .collect()
     }
+}
+
+fn bind_capability(
+    activated: &mut ActivatedCapabilities,
+    extension: ExtensionId,
+    contribution: ContributionId,
+    expected: super::ExtensionContributionKind,
+    binding: CapabilityBinding,
+) -> Result<(), ExtensionError> {
+    let reserved =
+        activated
+            .bindings
+            .get_mut(&contribution)
+            .ok_or(ExtensionError::CapabilityNotReserved {
+                extension,
+                contribution,
+            })?;
+    if *reserved != CapabilityBinding::Reserved(expected) {
+        return Err(ExtensionError::CapabilityAlreadyActivated {
+            extension,
+            contribution,
+        });
+    }
+    *reserved = binding;
+    Ok(())
 }
 
 /// Opaque, exact content fingerprint for the live Extension contribution graph.

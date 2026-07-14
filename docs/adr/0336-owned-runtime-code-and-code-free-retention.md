@@ -215,6 +215,24 @@ Both must provide:
 - deterministic late-result rejection;
 - owner/category diagnostics and a bounded quiescence deadline.
 
+The runtime seals executable work before it reaches an executor. A managed executor accepts only an
+opaque owner-bound send or local driver whose constructor remains runtime-private. It cannot accept
+an arbitrary future, manufacture a managed driver, unwrap the signed future, or replace the bound
+dispatcher/notifier. Binding happens before publication so every accepted driver has one owner,
+epoch, terminal state, and wake target.
+
+`Dispatcher` and the managed `FutureSpawner` are `unsafe trait` trust boundaries. Rust's safe trait
+system cannot prove that an implementation and all scheduler wrappers remain process-lifetime code,
+that rejection returns the exact unpolled driver, or that a close receipt covers every accepted
+driver, waker, join handle, captured value, and drop path. Implementors must uphold those invariants;
+safe framework code may rely on them when issuing quiescence proof. Wrapper implementations inherit
+the same obligation and may not hide a patch-domain callback behind an otherwise stable executor.
+The raw-future legacy trait is not granted this trust and cannot enter managed runtime ownership.
+
+Raw-future executor adapters are an explicitly named legacy migration lane. They cannot be imported
+by the vNext runtime, cannot be presented as owner-bound work, and must be deleted with the domain
+ecosystem migration in U21 rather than retained as a second execution doctrine.
+
 User or patchable work cannot detach into an unowned lifetime. Dropping a public handle does not
 silently detach it; ownership transfers only through a named owner API or cancellation begins.
 
@@ -225,6 +243,14 @@ payload or defer old-epoch destruction until after patch apply.
 A runtime-permanent Task may cross epochs only if its future, closure, state, output, vtable, and
 drop path are entirely stable-kernel-owned. This is an audited exception, not a public escape hatch.
 
+Task results may use bounded data queues, but cancellation, driver exit, unregister completion, and
+terminal acknowledgement use a separate control path that cannot be evicted or rejected because a
+data queue is full. A driver commits its terminal state before invoking the runtime notifier. The
+notifier is a process-lifetime scheduling hint: it may be coalesced, may run reentrantly, and may
+panic without retracting the committed terminal state. It is not itself a patch-domain user-code
+carrier; the future, callback, unregister closure, waker carrier, and driver remain accounted until
+their destruction has completed.
+
 ### 8. Distinguish cancellation from quiescence
 
 Cancellation is a request. Quiescence is a proof.
@@ -232,8 +258,10 @@ Cancellation is a request. Quiescence is a proof.
 An owner is quiescent only after:
 
 - all Task and Subscription entry gates are closed;
-- each cancellable future acknowledges completion;
-- each external registration is removed or fenced by a code-free generation gate;
+- each external registration is detached, removed, or fenced by a code-free generation gate;
+- all callback leases have drained after the entry gate closed;
+- each cancellable future, unregister closure, and driver carrier has been destroyed and
+  acknowledges terminal exit;
 - no active execution lease exists;
 - no old-origin queue entry can later re-enter typed/user dispatch;
 - all worker-owned user values and drop glue have completed.
@@ -258,7 +286,7 @@ runtime is at a transaction boundary where closure may begin:
 A safe point does not prove background quiescence or old-epoch zero. Those are later, separate
 capabilities.
 
-### 10. Close, quiesce, snapshot, and drop in explicit order
+### 10. Close, detach, quiesce, snapshot, and drop in explicit order
 
 Owner teardown uses this engine-independent sequence:
 
@@ -266,12 +294,21 @@ Owner teardown uses this engine-independent sequence:
 safe point
 -> Closing: close new-entry gates
 -> cancel Tasks and Subscriptions
--> await QuiescenceProof
+-> detach or unregister external sources
+-> drain callback leases and destroy future, unregister, and driver carriers
+-> acknowledge every terminal exit
+-> issue QuiescenceProof
 -> snapshot only explicitly allowed code-free data
--> unregister external sources
 -> reverse-topology drop typed state and code registries
 -> verify carrier ledger
 ```
+
+External unregister and callback drain are part of Subscription quiescence, not cleanup performed
+after quiescence. An unregister operation may itself require an owner-bound driver to make progress;
+the runtime therefore polls this sequence without blocking the UI thread and issues no proof until
+the unregister closure, active callbacks, and driver have all exited. A terminal notification can
+prompt another poll, but proof issuance reads the durable terminal state and never depends on
+receiving one lossy wake.
 
 The reverse topology is explicit: dependents and children drop before providers, scopes, and parent
 owners. Drop order cannot depend on HashMap iteration.
@@ -408,9 +445,10 @@ Those belong to ADRs 0335, 0337, and 0338.
 
 ## Required Evidence and Gates
 
-The contract is `Partially aligned`. U3 implements the shared ownership kernel and U4 extends that
-kernel through scoped typed Resources; neither unit claims a patch coordinator or a complete
-retained-product proof:
+The contract is `Partially aligned`. U3 implements the shared ownership kernel, U4 extends that
+kernel through scoped typed Resources, U5 integrates transactional Extension ownership, and U6
+implements owner-bound asynchronous lifecycles. These units still do not claim a patch coordinator
+or a complete retained-product proof:
 
 - runtime-scoped generational `OwnerId`, monotonic checked `CodeEpoch`, mandatory `CodeOrigin`,
   atomic descendant fencing, and descendants-first owner teardown in
@@ -424,13 +462,31 @@ retained-product proof:
 - generational Resource scopes and slots whose typed values are registered before publication,
   whose read/update/snapshot/decode callbacks hold active execution leases, and whose rejected
   provider values remain caller-owned in `crates/fret-runtime/src/resource/`;
+- owner-bound Tasks, Subscriptions, callback ingress leases, stale-completion envelopes, bounded
+  quiescence deadlines, and runtime-private `QuiescenceProof` issuance in
+  `crates/fret-runtime/src/{task.rs,task_future.rs,subscription.rs,subscription_driver.rs,
+  task_group.rs,origin.rs,platform_completion.rs}`;
+- opaque `SendDriver`/`LocalDriver` construction in `crates/fret-runtime/src/execution.rs` and a
+  managed-driver-only `FutureSpawner` in `ecosystem/fret-executor/src/lib.rs`; `Dispatcher` and
+  `FutureSpawner` are explicit unsafe trust boundaries, while the separately named legacy
+  raw-future lane is frozen to the Query/Mutation migration budget and removal unit;
+- terminal-state-before-notifier ordering, panic-isolated notifier/drop paths, executor close/drain
+  receipts, and Extension transaction quiescence integration in
+  `crates/fret-runtime/src/{driver_exit.rs,application.rs,extension/}` and
+  `ecosystem/fret-executor/tests/`;
 - unwind-safe Entity/handler/Resource execution and panic-aware reverse teardown that finishes
   independent cleanup before resuming the first panic; a failed destructor retains its census
   blocker, and a secondary panic payload cannot interrupt later teardown;
 - focused proof in `crates/fret-runtime/tests/{application_lifecycle,code_epoch_ownership,
   entity_lifecycle,handler_registry,resource_scopes,resource_observation,
-  resource_epoch_migration}.rs`, including stale-generation, false-zero, parent-subtree,
-  drop-panic, rejected ownership, queue rejection, and 10,000-sibling unlink outcomes.
+  resource_epoch_migration,task_lifecycle,subscription_lifecycle,stale_completion}.rs`, including
+  stale-generation, false-zero, parent-subtree, cancellation/close races, unregister/callback
+  drain, notifier and drop panic isolation, non-cooperative timeout, stale platform completion,
+  rejected ownership, queue rejection, and 10,000-sibling unlink outcomes;
+- repository-wide async lifecycle policy in `tools/check_vnext_async_lifecycle.py` and
+  `tools/vnext/async_lifecycle_policy.toml`, including unsafe-trait and opaque-constructor checks,
+  protected Task/Subscription/driver detach-surface checks, rejected-result ownership, discarded
+  spawn checks, legacy Query/Mutation budgets, and receiver-independent direct-dispatcher budgets.
 
 Full alignment still requires all of these to pass:
 
@@ -440,9 +496,7 @@ Full alignment still requires all of these to pass:
 - owner/slot generation and ABA/stale-ID tests;
 - Closing entry-gate races across handlers, Entity updates, timers, queues, and renderer frame
   phases;
-- Task/Subscription cancellation, acknowledgement, timeout, late result, and non-cooperative worker
-  tests;
-- external registration fencing and stale platform completion tests;
+- host-specific external registration fencing and target-runner join tests;
 - reverse-topology teardown, drop panic, ledger underflow, duplicate unregister, and false-zero
   failure injection;
 - safe-point tests proving zero dispatch depth, zero frame leases, no active borrow, and settled
@@ -452,12 +506,12 @@ Full alignment still requires all of these to pass:
 - diagnostics that report owner, epoch, carrier kind, count, creation category, deadline, and
   recovery decision without serializing application payloads.
 
-U6 owns Task/Subscription cancellation and acknowledgement, U9 owns code-free retained products,
-U10 owns complete safe-point and old-epoch-zero coordination, and U13/U19 own external host
-registration fencing. U10 must also replace the public per-slot destructive Resource snapshot seam
-with a runtime-private, single-use teardown transaction capability. Until those slices land, the
-U3/U4 census and snapshot mechanisms must not be described as a complete safe point, atomic epoch
-transaction, or live-code proof.
+U6 completes the portable Task/Subscription cancellation, acknowledgement, unregister, and
+quiescence substrate. U9 owns code-free retained products, U10 owns complete safe-point and
+old-epoch-zero coordination, and U13/U19 own target-host registration fencing and joins. U10 must
+also replace the public per-slot destructive Resource snapshot seam with a runtime-private,
+single-use teardown transaction capability. Until those slices land, the U3-U6 mechanisms must not
+be described as a complete safe point, atomic epoch transaction, or live-code proof.
 
 ## Current Evidence Requiring Replacement
 

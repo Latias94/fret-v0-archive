@@ -3,6 +3,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use crate::handler::{HandlerCx, HandlerError, HandlerId, HandlerRoute};
 use crate::owner::{CodeOrigin, OwnerError};
+use crate::subscription::{Subscription, SubscriptionError, SubscriptionId, SubscriptionTicket};
+use crate::task::{Task, TaskError, TaskId, TaskTicket, dispose_panic_payload};
 
 use super::{ContributionId, ExtensionContributionKind, ExtensionError, ExtensionId};
 
@@ -59,7 +61,13 @@ pub struct ExtensionActivationCx<'a> {
     app: &'a mut Application,
     extension: ExtensionId,
     origin: CodeOrigin,
-    registered_handlers: Vec<HandlerId>,
+    registered: Vec<ActivatedRuntimeCapability>,
+}
+
+enum ActivatedRuntimeCapability {
+    Handler(HandlerId),
+    Task(TaskId),
+    Subscription(SubscriptionId),
 }
 
 impl ExtensionActivationCx<'_> {
@@ -98,7 +106,8 @@ impl ExtensionActivationCx<'_> {
                     let _ = self.app.unregister_handler_from(handler);
                     return Err(error.into());
                 }
-                self.registered_handlers.push(handler);
+                self.registered
+                    .push(ActivatedRuntimeCapability::Handler(handler));
                 Ok(handler)
             }
             Err(error) => {
@@ -110,6 +119,111 @@ impl ExtensionActivationCx<'_> {
                 Err(error.into())
             }
         }
+    }
+
+    pub fn register_task<T: Send + 'static>(
+        &mut self,
+        contribution: ContributionId,
+        label: &'static str,
+    ) -> Result<(Task<T>, TaskTicket<T>), ExtensionActivationError> {
+        self.app
+            .runtime()
+            .extensions
+            .borrow_mut()
+            .claim_capability(
+                self.extension,
+                self.origin,
+                contribution,
+                ExtensionContributionKind::Task,
+            )?;
+
+        let (task, ticket) = match self.app.register_task_from(self.origin, label) {
+            Ok(task) => task,
+            Err(error) => {
+                self.app
+                    .runtime()
+                    .extensions
+                    .borrow_mut()
+                    .release_unbound_capability(self.extension, self.origin, contribution);
+                return Err(error.into());
+            }
+        };
+        let binding = self
+            .app
+            .runtime()
+            .extensions
+            .borrow_mut()
+            .bind_task_capability(self.extension, self.origin, contribution, task.id());
+        if let Err(error) = binding {
+            self.app
+                .runtime()
+                .extensions
+                .borrow_mut()
+                .release_unbound_capability(self.extension, self.origin, contribution);
+            task.cancel();
+            drop(ticket);
+            drop(task);
+            self.app.poll_async_work();
+            return Err(error.into());
+        }
+        self.registered
+            .push(ActivatedRuntimeCapability::Task(task.id()));
+        Ok((task, ticket))
+    }
+
+    pub fn register_subscription(
+        &mut self,
+        contribution: ContributionId,
+        label: &'static str,
+    ) -> Result<(Subscription, SubscriptionTicket), ExtensionActivationError> {
+        self.app
+            .runtime()
+            .extensions
+            .borrow_mut()
+            .claim_capability(
+                self.extension,
+                self.origin,
+                contribution,
+                ExtensionContributionKind::Subscription,
+            )?;
+
+        let (subscription, ticket) = match self.app.register_subscription_from(self.origin, label) {
+            Ok(subscription) => subscription,
+            Err(error) => {
+                self.app
+                    .runtime()
+                    .extensions
+                    .borrow_mut()
+                    .release_unbound_capability(self.extension, self.origin, contribution);
+                return Err(error.into());
+            }
+        };
+        let binding = self
+            .app
+            .runtime()
+            .extensions
+            .borrow_mut()
+            .bind_subscription_capability(
+                self.extension,
+                self.origin,
+                contribution,
+                subscription.id(),
+            );
+        if let Err(error) = binding {
+            self.app
+                .runtime()
+                .extensions
+                .borrow_mut()
+                .release_unbound_capability(self.extension, self.origin, contribution);
+            subscription.cancel();
+            drop(ticket);
+            drop(subscription);
+            self.app.poll_async_work();
+            return Err(error.into());
+        }
+        self.registered
+            .push(ActivatedRuntimeCapability::Subscription(subscription.id()));
+        Ok((subscription, ticket))
     }
 }
 
@@ -140,10 +254,10 @@ impl Application {
             app: self,
             extension: activation.extension,
             origin: activation.origin,
-            registered_handlers: Vec::new(),
+            registered: Vec::new(),
         };
         let result = catch_unwind(AssertUnwindSafe(|| activate(&mut cx)));
-        let registered_handlers = std::mem::take(&mut cx.registered_handlers);
+        let registered = std::mem::take(&mut cx.registered);
         drop(cx);
         drop(active);
         match result {
@@ -153,7 +267,7 @@ impl Application {
                     .request_restart(super::ExtensionRestartReason::ActivationFailed {
                         extension: activation.extension,
                     });
-                self.cleanup_failed_extension_activation(registered_handlers);
+                self.cleanup_failed_extension_activation_preserving_primary(registered);
                 Err(error)
             }
             Err(panic) => {
@@ -161,24 +275,44 @@ impl Application {
                     .request_restart(super::ExtensionRestartReason::ActivationPanic {
                         extension: activation.extension,
                     });
-                self.cleanup_failed_extension_activation(registered_handlers);
+                self.cleanup_failed_extension_activation_preserving_primary(registered);
                 resume_unwind(panic)
             }
         }
     }
 
-    fn cleanup_failed_extension_activation(&mut self, handlers: Vec<HandlerId>) {
-        for handler in handlers.into_iter().rev() {
-            self.runtime()
-                .extensions
-                .borrow_mut()
-                .release_handler_capability(handler);
-            if let Err(panic) = catch_unwind(AssertUnwindSafe(|| {
-                let _ = self.unregister_handler_from(handler);
-            })) {
-                std::mem::forget(panic);
+    fn cleanup_failed_extension_activation_preserving_primary(
+        &mut self,
+        registered: Vec<ActivatedRuntimeCapability>,
+    ) {
+        if let Err(secondary) = catch_unwind(AssertUnwindSafe(|| {
+            self.cleanup_failed_extension_activation(registered);
+        })) {
+            let _ = dispose_panic_payload(secondary);
+        }
+    }
+
+    fn cleanup_failed_extension_activation(&mut self, registered: Vec<ActivatedRuntimeCapability>) {
+        for capability in registered.into_iter().rev() {
+            match capability {
+                ActivatedRuntimeCapability::Handler(handler) => {
+                    self.runtime()
+                        .extensions
+                        .borrow_mut()
+                        .release_handler_capability(handler);
+                    if let Err(panic) = catch_unwind(AssertUnwindSafe(|| {
+                        let _ = self.unregister_handler_from(handler);
+                    })) {
+                        std::mem::forget(panic);
+                    }
+                }
+                ActivatedRuntimeCapability::Task(task) => self.cancel_task_from(task),
+                ActivatedRuntimeCapability::Subscription(subscription) => {
+                    self.cancel_subscription_from(subscription);
+                }
             }
         }
+        self.poll_async_work();
     }
 }
 
@@ -193,4 +327,8 @@ pub enum ExtensionActivationError {
     Owner(#[from] OwnerError),
     #[error(transparent)]
     Handler(#[from] HandlerError),
+    #[error(transparent)]
+    Task(#[from] TaskError),
+    #[error(transparent)]
+    Subscription(#[from] SubscriptionError),
 }

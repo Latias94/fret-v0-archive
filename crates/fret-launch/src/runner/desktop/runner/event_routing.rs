@@ -28,26 +28,29 @@ impl<D: WinitAppDriver> WinitRunner<D> {
     pub(super) fn deliver_platform_completion_now(
         &mut self,
         window: fret_core::AppWindowId,
-        completion: PlatformCompletion,
+        completion: PlatformCompletionPayload,
     ) {
         match completion {
-            PlatformCompletion::ClipboardReadText { token, text } => {
+            PlatformCompletionPayload::ClipboardReadText { token, text } => {
                 self.deliver_window_event_now(window, &Event::ClipboardReadText { token, text });
             }
-            PlatformCompletion::ClipboardReadFailed { token, error } => {
+            PlatformCompletionPayload::ClipboardReadFailed { token, error } => {
                 self.deliver_window_event_now(window, &Event::ClipboardReadFailed { token, error });
             }
-            PlatformCompletion::ExternalDropData(data) => {
+            PlatformCompletionPayload::ExternalDropData(data) => {
                 self.deliver_window_event_now(window, &Event::ExternalDropData(data));
             }
-            PlatformCompletion::FileDialogSelection(selection) => {
+            PlatformCompletionPayload::FileDialogSelection(selection) => {
                 self.deliver_window_event_now(window, &Event::FileDialogSelection(selection));
             }
-            PlatformCompletion::FileDialogData(data) => {
+            PlatformCompletionPayload::FileDialogData(data) => {
                 self.deliver_window_event_now(window, &Event::FileDialogData(data));
             }
-            PlatformCompletion::FileDialogCanceled => {
+            PlatformCompletionPayload::FileDialogCanceled => {
                 self.deliver_window_event_now(window, &Event::FileDialogCanceled);
+            }
+            PlatformCompletionPayload::Timer { token } => {
+                self.deliver_window_event_now(window, &Event::Timer { token });
             }
         }
     }

@@ -336,9 +336,11 @@ fn register_db_inbox(
 #### Run: spawn a write and enqueue completion (sketch)
 
 ```rust
-use fret_executor::Executors;
-use fret_query::FutureSpawnerHandle;
+use fret_executor::{BackgroundTask, Executors, LegacyFutureSpawnerHandle};
 use fret_runtime::DispatcherHandle;
+
+#[derive(Default)]
+struct DbTasks(Vec<BackgroundTask>);
 
 fn spawn_insert_todo(
     app: &mut fret_app::App,
@@ -348,8 +350,8 @@ fn spawn_insert_todo(
 ) {
     let pool = app.global::<DbPool>().expect("DbPool missing").0.clone();
     let spawner = app
-        .global::<FutureSpawnerHandle>()
-        .expect("FutureSpawnerHandle missing")
+        .global::<LegacyFutureSpawnerHandle>()
+        .expect("LegacyFutureSpawnerHandle missing")
         .clone();
     let dispatcher = app
         .global::<DispatcherHandle>()
@@ -357,17 +359,29 @@ fn spawn_insert_todo(
         .clone();
 
     let ex = Executors::new(dispatcher);
-    ex.spawn_future_to_inbox(&*spawner, Some(window), sender, move |_token| async move {
-        let out = sqlx::query!("INSERT INTO todos(text, done) VALUES(?, 0)", text)
-            .execute(&*pool)
-            .await;
-        if out.is_ok() {
-            DbMsg::MutationCommitted
-        } else {
-            DbMsg::MutationFailed
-        }
-    })
-    .detach();
+    let Ok(task) = ex.spawn_future_to_inbox(
+        &*spawner,
+        Some(window),
+        sender,
+        move |_token| async move {
+            let out = sqlx::query!("INSERT INTO todos(text, done) VALUES(?, 0)", text)
+                .execute(&*pool)
+                .await;
+            if out.is_ok() {
+                DbMsg::MutationCommitted
+            } else {
+                DbMsg::MutationFailed
+            }
+        },
+        DbMsg::MutationFailed,
+    ) else {
+        // Rejection drops the driver and enqueues the terminal message before returning.
+        return;
+    };
+    app.with_global_mut(DbTasks::default, |tasks, _app| {
+        tasks.0.retain(|task| !task.is_finished());
+        tasks.0.push(task);
+    });
 }
 ```
 
@@ -416,7 +430,7 @@ Guidelines:
 ## 5) Troubleshooting
 
 - UI freezes: you are doing a blocking DB call on the UI thread. Move it to background work.
-- Missing `FutureSpawnerHandle`: install a spawner global; see
+- Missing `LegacyFutureSpawnerHandle`: install the temporary raw-future spawner global; see
   `docs/integrating-tokio-and-reqwest.md`.
 - “database is locked”: treat it as `Transient`, add retry/backoff, and consider SQLite busy
   timeout config.

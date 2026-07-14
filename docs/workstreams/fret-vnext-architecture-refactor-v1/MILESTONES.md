@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-13
+Last updated: 2026-07-14
 
 ## M0 - Contract freeze (complete 2026-07-12)
 
@@ -11,14 +11,14 @@ Units: U1.
 Exit when ADRs 0334-0338, current architecture truth, bidirectional supersession, plan
 supersession, pinned-reference evidence, and the downstream Rust coherence matrix agree.
 
-## M1 - Kernel ownership (in progress)
+## M1 - Kernel ownership (complete 2026-07-14)
 
 Units: U2-U6.
 
 Exit when mechanism baselines are frozen and the runtime owns Entity identity, scoped Resources,
 transactional Extensions, owner/epoch classification, and quiescent Task/Subscription lifecycles.
 
-Current evidence: U2 through U5 are complete. The immutable manifests bind to foundation commit
+Current evidence: U2 through U6 are complete. The immutable manifests bind to foundation commit
 `ed8bb2934c`, their dedicated binding commit is `357e06e29e`, and both first-introduction and
 ordinary comparison paths pass. The formal native campaign from clean commit `a4364c4ef4` recorded
 all 132 attempts as committed with zero censorship. `fret-runtime` now owns the concrete vNext
@@ -28,8 +28,12 @@ App/Workspace/Window Resource scopes, stable declarations and weak slots, neares
 targeted invalidation, caller-owned provision rejection, owner-attributed teardown, and code-free
 schema migration mechanisms. U5 now adds inert manifests, typed ExtensionPoints, deterministic
 staged contribution graphs, owner-attributed registry contributions, synchronous
-replace/uninstall/cascade teardown, and sticky restart fencing. U6 owns Task/Subscription
-quiescence; U10 still owns capability-bound epoch coordination.
+replace/uninstall/cascade teardown, and sticky restart fencing. U6 adds generational owner-bound
+Task, Subscription, TaskGroup, driver-exit, and platform-completion lifecycles; bounded quiescence
+and restart outcomes; opaque executor drivers with unsafe process-lifetime Dispatcher/FutureSpawner
+trust boundaries; and stale-result rejection across runtime, Tokio, wasm admission, Query, and
+Mutation adapters. U10 still owns capability-bound safe points, old-epoch-zero proof, and patch
+coordination rather than treating U6 quiescence alone as engine authorization.
 
 ## M2 - Authoring and retained execution
 

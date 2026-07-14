@@ -696,7 +696,10 @@ directly for pure state transitions.
 **Optional heavy lanes:**
 
 - enable `fret-ui-shadcn/chart` only when you need the shadcn-aligned chart recipe surface
-- enable `fret-ui-shadcn/executor-integration` only when you need executor-backed async recipe helpers such as Sonner promise flows
+
+Sonner does not start application futures. Keep asynchronous ownership in a runtime `Task` or the
+domain state owner, then project explicit loading/success/error transitions through the manual
+`ToastPromise` handle. This keeps toast chrome out of cancellation and quiescence ownership.
 
 **Theme integration:**
 
@@ -922,8 +925,11 @@ than a separate public top-level CLI.
 
 **Async adapters (optional):**
 
-- install a `FutureSpawnerHandle` global (tokio/wasm) and use `spawn_future_to_inbox(...)` to
-  bridge async ecosystems into the inbox + driver-boundary apply model.
+- current Query/Mutation/inbox adapters install a quarantined `LegacyFutureSpawnerHandle`
+  (tokio/wasm) and use `spawn_future_to_inbox(...)`; U21 removes this raw-future lane after those
+  domains move to owner-bound drivers.
+- framework/runtime code uses `FutureSpawnerHandle` only with opaque `Task` / `Subscription`
+  drivers; it is not interchangeable with the legacy adapter handle.
 
 **Use it when:** you need to run work off the UI thread (or cooperatively on wasm) and want a
 consistent inbox + cancellation vocabulary.
@@ -965,8 +971,10 @@ inputs are view-owned `LocalState<T>` slots. Keep raw `cx.data().selector(...)` 
 **Use it when:** you need loading/error/cache/invalidation semantics for remote resources or expensive
 computations.
 
-**Async fetch:** install a `FutureSpawnerHandle` global and use `cx.data().query_async(...)` /
-`cx.data().query_async_local(...)` on `AppUi`. See `docs/integrating-tokio-and-reqwest.md`.
+**Async fetch:** current v1 adapters install a temporary `LegacyFutureSpawnerHandle` global and use
+`cx.data().query_async(...)` / `cx.data().query_async_local(...)` on `AppUi`. See
+`docs/integrating-tokio-and-reqwest.md`; U21 replaces this raw-future bridge with owner-bound Query
+resources.
 
 **Default app read note:** after creating a handle on the `fret` app path, prefer
 `handle.read_layout(cx)` for the common `QueryState::<T>::default()` fallback case. Keep

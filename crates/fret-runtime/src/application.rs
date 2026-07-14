@@ -5,6 +5,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::rc::{Rc, Weak};
 
 use fret_core::AppWindowId;
+use fret_core::time::{Duration, Instant};
 
 use crate::CommandId;
 use crate::census::{
@@ -21,11 +22,21 @@ use crate::handler::{
 };
 use crate::origin_queue::{OriginDrain, RejectedOrigin};
 use crate::owner::{CodeOrigin, OwnerArena, OwnerError, OwnerId, OwnerKind, OwnerState, RuntimeId};
+use crate::platform_completion::{
+    PlatformCompletion, PlatformCompletionPayload, RejectedPlatformCompletion,
+};
 use crate::resource::{
     RemovedResource, ResourceDependency, ResourceDependencyGraph, ResourceError,
     ResourceObservationState, ResourceStore, ScopeArena, ScopeId,
 };
 use crate::restart::{RuntimeEntryError, RuntimeGate, RuntimeRestartReason, UserDispatchError};
+use crate::subscription::{
+    Subscription, SubscriptionError, SubscriptionIngress, SubscriptionRegistry, SubscriptionTicket,
+};
+use crate::task::{Task, TaskError, TaskRegistry, TaskStatus, TaskTicket};
+use crate::task_group::{QuiescencePoll, QuiescenceProof, TaskGroups};
+
+const DEFAULT_QUIESCENCE_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 struct ChangedEntities {
@@ -37,6 +48,28 @@ struct ChangedEntities {
 struct RemovedOwnerEntries {
     handlers: Vec<CodeEntry<HandlerFn, HandlerRoute>>,
     resources: Vec<RemovedResource>,
+}
+
+struct PendingOwnerClose {
+    owner: OwnerId,
+    entities: Vec<RemovedEntity>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OwnerReapState {
+    Idle,
+    Reaping,
+    RerunRequested,
+}
+
+struct OwnerReapGuard<'a> {
+    state: &'a Cell<OwnerReapState>,
+}
+
+impl Drop for OwnerReapGuard<'_> {
+    fn drop(&mut self) {
+        self.state.set(OwnerReapState::Idle);
+    }
 }
 
 impl ChangedEntities {
@@ -71,11 +104,16 @@ pub(crate) struct RuntimeInner {
     pub(crate) resource_dependencies: RefCell<ResourceDependencyGraph>,
     pub(crate) extensions: RefCell<ExtensionLedger>,
     handlers: RefCell<HandlerRegistry>,
+    tasks: RefCell<TaskRegistry>,
+    subscriptions: RefCell<SubscriptionRegistry>,
+    task_groups: RefCell<TaskGroups>,
+    quiescence_timeout: Cell<Duration>,
     entities: RefCell<EntityStore>,
     changed_entities: RefCell<ChangedEntities>,
     commands: RefCell<Vec<OriginatedCommand>>,
     effects: RefCell<Vec<OriginatedEffect>>,
-    pending_owner_reaps: RefCell<Vec<OwnerId>>,
+    pending_owner_reaps: RefCell<Vec<PendingOwnerClose>>,
+    owner_reap_state: Cell<OwnerReapState>,
     runtime_gate: RefCell<RuntimeGate>,
 }
 
@@ -140,11 +178,16 @@ impl Application {
                 resource_dependencies: RefCell::new(ResourceDependencyGraph::default()),
                 extensions: RefCell::new(ExtensionLedger::default()),
                 handlers: RefCell::new(HandlerRegistry::default()),
+                tasks: RefCell::new(TaskRegistry::new(runtime)),
+                subscriptions: RefCell::new(SubscriptionRegistry::new(runtime)),
+                task_groups: RefCell::new(TaskGroups::default()),
+                quiescence_timeout: Cell::new(DEFAULT_QUIESCENCE_TIMEOUT),
                 entities: RefCell::new(EntityStore::new(runtime)),
                 changed_entities: RefCell::new(ChangedEntities::default()),
                 commands: RefCell::new(Vec::new()),
                 effects: RefCell::new(Vec::new()),
                 pending_owner_reaps: RefCell::new(Vec::new()),
+                owner_reap_state: Cell::new(OwnerReapState::Idle),
                 runtime_gate: RefCell::new(RuntimeGate::Open),
             }),
         }
@@ -239,40 +282,33 @@ impl Application {
     }
 
     pub(crate) fn begin_owner_close_internal(&mut self, owner: OwnerId) -> Result<(), OwnerError> {
-        self.inner.owners.borrow_mut().begin_close_subtree(owner)?;
-        Ok(())
+        self.inner.begin_owner_close(owner)
     }
 
-    fn preflight_owner_teardown(
-        &self,
+    pub(crate) fn poll_owner_quiescence_internal(
+        &mut self,
         owner: OwnerId,
-        owners: &[OwnerId],
-    ) -> Result<(), OwnerError> {
-        let handler_carriers = self
+    ) -> Result<QuiescenceProof, OwnerError> {
+        self.inner.reap_acknowledged_async_work();
+        let owners = self
             .inner
-            .handlers
+            .owners
             .borrow()
-            .carrier_ids_for_owners(owners)
-            .map_err(|_| OwnerError::BusyCode { owner })?;
-        let resource_carriers = self
-            .inner
-            .resources
-            .borrow()
-            .carrier_ids_for_owners(owners)
-            .map_err(|_| OwnerError::BusyCode { owner })?;
-        let removable: HashSet<_> = handler_carriers
-            .into_iter()
-            .chain(resource_carriers)
-            .collect();
-        if let Some(owner) = self
-            .inner
-            .census
-            .borrow()
-            .first_unlisted_owner_carrier(owners, &removable)
-        {
-            return Err(OwnerError::ActiveCarriers { owner });
+            .closing_subtree_postorder(owner)?;
+        let poll = self.inner.task_groups.borrow_mut().poll(
+            owner,
+            &owners,
+            &self.inner.tasks.borrow(),
+            &self.inner.subscriptions.borrow(),
+        );
+        match poll {
+            QuiescencePoll::Ready(proof) => Ok(proof),
+            QuiescencePoll::Pending => Err(OwnerError::QuiescencePending { owner }),
+            QuiescencePoll::TimedOut(reason) => {
+                self.inner.request_restart(reason);
+                Err(OwnerError::QuiescenceTimedOut { owner })
+            }
         }
-        Ok(())
     }
 
     pub(crate) fn preflight_owner_close(&self, owner: OwnerId) -> Result<(), OwnerError> {
@@ -281,46 +317,16 @@ impl Application {
             .owners
             .borrow()
             .closing_subtree_postorder(owner)?;
-        self.preflight_owner_teardown(owner, &owners)
+        self.inner.preflight_owner_teardown(owner, &owners, &[])
     }
 
-    fn teardown_owner_entries(&self, owner: OwnerId, owners: &[OwnerId]) -> Result<(), OwnerError> {
-        let handlers = self
-            .inner
-            .handlers
-            .borrow_mut()
-            .remove_owners(owners)
-            .map_err(|_| OwnerError::BusyCode { owner })?;
-        let resources = self
-            .inner
-            .resources
-            .borrow_mut()
-            .remove_owners(owners)
-            .map_err(|_| OwnerError::BusyCode { owner })?;
-        self.inner
-            .invalidate_resource_dependencies_for_slots(resources.iter().map(|entry| entry.slot));
-        self.inner
-            .drop_owner_entries_in_order(owners, handlers, resources);
-        Ok(())
-    }
-
-    pub(crate) fn finish_owner_close_internal(&mut self, owner: OwnerId) -> Result<(), OwnerError> {
-        let owners = self
-            .inner
-            .owners
-            .borrow()
-            .closing_subtree_postorder(owner)?;
-        self.preflight_owner_teardown(owner, &owners)?;
-        self.teardown_owner_entries(owner, &owners)?;
-        {
-            let census = self.inner.census.borrow();
-            for candidate in &owners {
-                if census.has_owner(*candidate) {
-                    return Err(OwnerError::ActiveCarriers { owner: *candidate });
-                }
-            }
-        }
-        self.inner.owners.borrow_mut().finish_close_order(&owners)
+    pub(crate) fn finish_owner_close_internal(
+        &mut self,
+        owner: OwnerId,
+        proof: QuiescenceProof,
+    ) -> Result<(), OwnerError> {
+        let mut entities = Vec::new();
+        self.inner.finish_owner_close(owner, proof, &mut entities)
     }
 
     pub fn begin_frame(
@@ -552,6 +558,226 @@ impl Application {
         Ok(())
     }
 
+    /// Configure the maximum time an owner may remain in asynchronous quiescence.
+    pub fn set_quiescence_timeout(&mut self, timeout: Duration) {
+        self.inner.quiescence_timeout.set(timeout);
+    }
+
+    /// Return the next finite async-quiescence deadline that a host must schedule.
+    pub fn next_quiescence_deadline(&self) -> Option<Instant> {
+        self.inner.task_groups.borrow().next_deadline()
+    }
+
+    /// Validate and dispatch one platform completion without exposing stale payloads.
+    pub fn dispatch_platform_completion(
+        &mut self,
+        completion: PlatformCompletion,
+        dispatch: impl FnOnce(&mut Application, CodeOrigin, AppWindowId, PlatformCompletionPayload),
+    ) -> Result<(), RejectedPlatformCompletion> {
+        let origin = completion.origin();
+        if let Err(error) = self.require_user_dispatch_open() {
+            return Err(RejectedPlatformCompletion::new(completion, error));
+        }
+        if let Err(error) = self.validate_origin(origin) {
+            return Err(RejectedPlatformCompletion::new(completion, error));
+        }
+
+        let active = self.inner.register_static_code(
+            origin,
+            CodeCarrierKind::ActiveExecution,
+            "platform completion dispatch",
+        );
+        let (origin, window, payload) = completion.into_parts();
+        let result = catch_unwind(AssertUnwindSafe(|| dispatch(self, origin, window, payload)));
+        match result {
+            Ok(()) => {
+                drop(active);
+                Ok(())
+            }
+            Err(panic) => {
+                self.inner.request_restart(
+                    RuntimeRestartReason::PlatformCompletionDispatchPanicked {
+                        owner: origin.owner(),
+                    },
+                );
+                std::mem::forget(active);
+                resume_unwind(panic)
+            }
+        }
+    }
+
+    pub fn register_task<T: Send + 'static>(
+        &mut self,
+        origin: CodeOrigin,
+        label: &'static str,
+    ) -> Result<(Task<T>, TaskTicket<T>), TaskError> {
+        if let Err(error) = self.reject_extension_origin(origin) {
+            return Err(match error {
+                OwnerError::ExtensionCapabilityRequired { .. } => {
+                    TaskError::ExtensionCapabilityRequired
+                }
+                error => error.into(),
+            });
+        }
+        self.register_task_from(origin, label)
+    }
+
+    pub(crate) fn register_task_from<T: Send + 'static>(
+        &mut self,
+        origin: CodeOrigin,
+        label: &'static str,
+    ) -> Result<(Task<T>, TaskTicket<T>), TaskError> {
+        self.require_user_dispatch_open()?;
+        self.validate_origin(origin)?;
+        let carrier = self
+            .inner
+            .register_static_carrier(origin, CodeCarrierKind::AsyncWork, label);
+        Ok(self
+            .inner
+            .tasks
+            .borrow_mut()
+            .register(origin, carrier, label))
+    }
+
+    pub(crate) fn cancel_task_from(&self, task: crate::task::TaskId) {
+        if let Some(record) = self.inner.tasks.borrow().get(task) {
+            record.cancel();
+        }
+    }
+
+    /// Consume one completed Task result at a validated main-thread dispatch boundary.
+    ///
+    /// The callback receives `T` by value so non-`Clone` results can move directly into an Entity,
+    /// Resource, or another owner-attributed runtime value. Any result retained after the callback
+    /// returns must remain covered by such a runtime carrier.
+    pub fn dispatch_task<T: Send + 'static>(
+        &mut self,
+        task: &Task<T>,
+        dispatch: impl FnOnce(&mut Application, T),
+    ) -> Result<(), TaskError> {
+        self.require_user_dispatch_open()?;
+        let origin = self.inner.tasks.borrow().validate(task)?;
+        self.validate_origin(origin)?;
+        let active = self.inner.register_static_code(
+            origin,
+            CodeCarrierKind::ActiveExecution,
+            "Task completion dispatch",
+        );
+        let (output, record) = self.inner.tasks.borrow_mut().take_completed(task)?;
+        let result = catch_unwind(AssertUnwindSafe(|| dispatch(self, output)));
+        match result {
+            Ok(()) => {
+                let panic = self.inner.drop_task_record(record);
+                drop(active);
+                resume_first_panic(panic);
+                Ok(())
+            }
+            Err(panic) => {
+                self.inner
+                    .request_restart(RuntimeRestartReason::TaskDispatchPanicked {
+                        owner: origin.owner(),
+                        task: task.id(),
+                    });
+                // The callback may have moved the output into runtime-owned state or a panic
+                // payload. Keep the original Task carrier fenced until the supervised restart.
+                std::mem::forget(record);
+                drop(active);
+                resume_unwind(panic)
+            }
+        }
+    }
+
+    pub fn register_subscription(
+        &mut self,
+        origin: CodeOrigin,
+        label: &'static str,
+    ) -> Result<(Subscription, SubscriptionTicket), SubscriptionError> {
+        if let Err(error) = self.reject_extension_origin(origin) {
+            return Err(match error {
+                OwnerError::ExtensionCapabilityRequired { .. } => {
+                    SubscriptionError::ExtensionCapabilityRequired
+                }
+                error => error.into(),
+            });
+        }
+        self.register_subscription_from(origin, label)
+    }
+
+    pub(crate) fn register_subscription_from(
+        &mut self,
+        origin: CodeOrigin,
+        label: &'static str,
+    ) -> Result<(Subscription, SubscriptionTicket), SubscriptionError> {
+        self.require_user_dispatch_open()?;
+        self.validate_origin(origin)?;
+        let carrier = self.inner.register_static_carrier(
+            origin,
+            CodeCarrierKind::ExternalRegistration,
+            label,
+        );
+        Ok(self
+            .inner
+            .subscriptions
+            .borrow_mut()
+            .register(origin, carrier, label))
+    }
+
+    pub(crate) fn cancel_subscription_from(
+        &self,
+        subscription: crate::subscription::SubscriptionId,
+    ) {
+        if let Some(record) = self.inner.subscriptions.borrow().get(subscription) {
+            record.cancel();
+        }
+    }
+
+    pub fn invoke_subscription(
+        &mut self,
+        ingress: &SubscriptionIngress,
+        invoke: impl FnOnce(&mut Application),
+    ) -> Result<(), SubscriptionError> {
+        self.require_user_dispatch_open()?;
+        let origin = self
+            .inner
+            .subscriptions
+            .borrow()
+            .validate_ingress(ingress)?;
+        self.validate_origin(origin)?;
+        let callback = ingress.enter().ok_or(SubscriptionError::Stale {
+            subscription: ingress.id(),
+        })?;
+        let active = self.inner.register_static_code(
+            origin,
+            CodeCarrierKind::ActiveExecution,
+            "Subscription callback",
+        );
+        let result = catch_unwind(AssertUnwindSafe(|| invoke(self)));
+        match result {
+            Ok(()) => {
+                drop(callback);
+                drop(active);
+                Ok(())
+            }
+            Err(panic) => {
+                ingress.fail();
+                self.inner
+                    .request_restart(RuntimeRestartReason::SubscriptionCallbackPanicked {
+                        owner: origin.owner(),
+                        subscription: ingress.id(),
+                    });
+                std::mem::forget(active);
+                drop(callback);
+                resume_unwind(panic)
+            }
+        }
+    }
+
+    /// Reap acknowledged async carriers and advance pending owner closures without blocking.
+    pub fn poll_async_work(&mut self) {
+        self.inner.reap_acknowledged_async_work();
+        self.inner.reap_pending_owner_closures_after_async_reap();
+    }
+
     pub fn enqueue_command(
         &mut self,
         origin: CodeOrigin,
@@ -709,6 +935,224 @@ impl RuntimeInner {
         self.census.borrow().first_executing_owner(owners)
     }
 
+    fn begin_owner_close(&self, owner: OwnerId) -> Result<(), OwnerError> {
+        let owners = self.owners.borrow_mut().begin_close_subtree(owner)?;
+        let tasks = self.tasks.borrow();
+        let subscriptions = self.subscriptions.borrow();
+        self.task_groups.borrow_mut().begin_close(
+            &owners,
+            self.quiescence_timeout.get(),
+            &tasks,
+            &subscriptions,
+        );
+        Ok(())
+    }
+
+    fn preflight_owner_teardown(
+        &self,
+        owner: OwnerId,
+        owners: &[OwnerId],
+        additional_carriers: &[CarrierId],
+    ) -> Result<(), OwnerError> {
+        let handler_carriers = self
+            .handlers
+            .borrow()
+            .carrier_ids_for_owners(owners)
+            .map_err(|_| OwnerError::BusyCode { owner })?;
+        let resource_carriers = self
+            .resources
+            .borrow()
+            .carrier_ids_for_owners(owners)
+            .map_err(|_| OwnerError::BusyCode { owner })?;
+        let removable: HashSet<_> = handler_carriers
+            .into_iter()
+            .chain(resource_carriers)
+            .chain(additional_carriers.iter().copied())
+            .collect();
+        if let Some(owner) = self
+            .census
+            .borrow()
+            .first_unlisted_owner_carrier(owners, &removable)
+        {
+            return Err(OwnerError::ActiveCarriers { owner });
+        }
+        Ok(())
+    }
+
+    fn teardown_owner_entries(&self, owner: OwnerId, owners: &[OwnerId]) -> Result<(), OwnerError> {
+        let handlers = self
+            .handlers
+            .borrow_mut()
+            .remove_owners(owners)
+            .map_err(|_| OwnerError::BusyCode { owner })?;
+        let resources = self
+            .resources
+            .borrow_mut()
+            .remove_owners(owners)
+            .map_err(|_| OwnerError::BusyCode { owner })?;
+        self.invalidate_resource_dependencies_for_slots(resources.iter().map(|entry| entry.slot));
+        self.drop_owner_entries_in_order(owners, handlers, resources);
+        Ok(())
+    }
+
+    fn finish_owner_close(
+        &self,
+        owner: OwnerId,
+        proof: QuiescenceProof,
+        entities: &mut Vec<RemovedEntity>,
+    ) -> Result<(), OwnerError> {
+        if proof.owner() != owner {
+            return Err(OwnerError::QuiescencePending { owner });
+        }
+        let owners = self.owners.borrow().closing_subtree_postorder(owner)?;
+        if !self.tasks.borrow().ids_for_owners(&owners).is_empty()
+            || !self
+                .subscriptions
+                .borrow()
+                .ids_for_owners(&owners)
+                .is_empty()
+        {
+            return Err(OwnerError::QuiescencePending { owner });
+        }
+        let entity_carriers = entities
+            .iter()
+            .map(|entity| entity.carrier)
+            .collect::<Vec<_>>();
+        self.preflight_owner_teardown(owner, &owners, &entity_carriers)?;
+        self.teardown_owner_entries(owner, &owners)?;
+
+        let mut first_panic = None;
+        for entity in entities.drain(..) {
+            self.resource_dependencies.borrow_mut().remove(entity.id);
+            remember_first_panic(
+                &mut first_panic,
+                self.drop_carrier_value(entity.origin, entity.carrier, entity.value),
+            );
+        }
+        resume_first_panic(first_panic);
+
+        {
+            let census = self.census.borrow();
+            for candidate in &owners {
+                if census.has_owner(*candidate) {
+                    return Err(OwnerError::ActiveCarriers { owner: *candidate });
+                }
+            }
+        }
+        self.owners.borrow_mut().finish_close_order(&owners)
+    }
+
+    fn reap_acknowledged_async_work(&self) {
+        let mut first_panic = None;
+        self.tasks.borrow().acknowledge_abandoned_submissions();
+        for task in self.tasks.borrow().quarantined_ids() {
+            if let Some(record) = self.tasks.borrow().get(task) {
+                self.request_restart(RuntimeRestartReason::TaskPanicked {
+                    owner: record.origin.owner(),
+                    task,
+                });
+            }
+        }
+        for subscription in self.subscriptions.borrow().failed_ids() {
+            if let Some(record) = self.subscriptions.borrow().get(subscription) {
+                self.request_restart(RuntimeRestartReason::SubscriptionDriverFailed {
+                    owner: record.origin.owner(),
+                    subscription,
+                });
+            }
+        }
+        let closing = self.task_groups.borrow().closing_owners();
+        let task_ids = self.tasks.borrow().terminal_reap_candidates(&closing);
+        for task in task_ids {
+            let late = {
+                let tasks = self.tasks.borrow();
+                tasks.get(task).is_some_and(|record| {
+                    if record.terminal_after_close_deadline() {
+                        self.task_groups.borrow_mut().observe_late_task(record);
+                        true
+                    } else {
+                        false
+                    }
+                })
+            };
+            if late {
+                continue;
+            }
+            let record = { self.tasks.borrow_mut().remove(task) };
+            if let Some(record) = record {
+                remember_first_panic(&mut first_panic, self.drop_task_record(record));
+            }
+        }
+
+        let subscription_ids = self.subscriptions.borrow().quiescent_ids();
+        for subscription in subscription_ids {
+            let late = {
+                let subscriptions = self.subscriptions.borrow();
+                subscriptions.get(subscription).is_some_and(|record| {
+                    if record.quiescent_after_close_deadline() {
+                        self.task_groups
+                            .borrow_mut()
+                            .observe_late_subscription(record);
+                        true
+                    } else {
+                        false
+                    }
+                })
+            };
+            if late {
+                continue;
+            }
+            let record = { self.subscriptions.borrow_mut().remove(subscription) };
+            if let Some(record) = record {
+                remember_first_panic(&mut first_panic, self.drop_subscription_record(record));
+            }
+        }
+        resume_first_panic(first_panic);
+    }
+
+    fn drop_task_record(&self, record: crate::task::TaskRecord) -> Option<PanicPayload> {
+        self.prepare_task_record_drop(&record);
+        let origin = record.origin;
+        let carrier = record.carrier;
+        let panic = self.drop_carrier_value(origin, carrier, record);
+        if panic.is_some() {
+            self.request_restart(RuntimeRestartReason::AsyncWorkAccounting {
+                owner: origin.owner(),
+            });
+        }
+        panic
+    }
+
+    fn prepare_task_record_drop(&self, record: &crate::task::TaskRecord) {
+        self.extensions
+            .borrow_mut()
+            .release_task_capability(record.id);
+        if record.status() == TaskStatus::Panicked {
+            self.request_restart(RuntimeRestartReason::TaskPanicked {
+                owner: record.origin.owner(),
+                task: record.id,
+            });
+        }
+    }
+
+    fn drop_subscription_record(
+        &self,
+        record: crate::subscription::SubscriptionRecord,
+    ) -> Option<PanicPayload> {
+        self.extensions
+            .borrow_mut()
+            .release_subscription_capability(record.id);
+        let origin = record.origin;
+        let carrier = record.carrier;
+        let panic = self.drop_carrier_value(origin, carrier, record);
+        if panic.is_some() {
+            self.request_restart(RuntimeRestartReason::AsyncWorkAccounting {
+                owner: origin.owner(),
+            });
+        }
+        panic
+    }
+
     pub(crate) fn closing_owner_subtrees_postorder(
         &self,
         roots: &[OwnerId],
@@ -765,7 +1209,7 @@ impl RuntimeInner {
             self.changed_entities.borrow_mut().mark(entity);
         }
         if let Some(removed) = removed {
-            self.drop_entity_value(removed);
+            self.queue_entity_close(removed);
         }
         Ok(())
     }
@@ -793,82 +1237,155 @@ impl RuntimeInner {
             Err(error) => panic!("entity strong-count invariant failed: {error}"),
         };
         if let Some(removed) = removed {
-            self.drop_entity_value(removed);
+            self.queue_entity_close(removed);
         }
     }
 
-    fn drop_entity_value(&self, removed: RemovedEntity) {
+    fn queue_entity_close(&self, removed: RemovedEntity) {
         self.resource_dependencies.borrow_mut().remove(removed.id);
         let owner = removed.origin.owner();
-        let owners = {
-            let mut arena = self.owners.borrow_mut();
-            match arena.state(owner) {
-                Ok(OwnerState::Open) => arena.begin_close_subtree(owner),
-                Ok(OwnerState::Closing | OwnerState::Poisoned) => arena.subtree_postorder(owner),
-                Err(error) => Err(error),
-            }
-        };
-        let mut first_panic = None;
-        if let Ok(owners) = owners {
-            match self.handlers.borrow_mut().remove_owners(&owners) {
-                Ok(entries) => self.collect_handler_panics(entries, &mut first_panic),
-                Err(TakeCodeError::Busy) => {
-                    // The currently executing handler is temporarily taken from the registry.
-                    // Keep the owner Closing and let restore_handler discard that carrier after
-                    // the callback returns; poisoning here would strand the taken slot.
+        let state = { self.owners.borrow().state(owner) };
+        match state {
+            Ok(OwnerState::Open) => {
+                if self.begin_owner_close(owner).is_err() {
+                    self.owners.borrow_mut().poison(owner);
+                    std::mem::forget(removed);
+                    return;
                 }
-                Err(_) => self.owners.borrow_mut().poison(owner),
+            }
+            Ok(OwnerState::Closing) => {}
+            Ok(OwnerState::Poisoned) | Err(_) => {
+                std::mem::forget(removed);
+                return;
             }
         }
-        remember_first_panic(
-            &mut first_panic,
-            self.drop_carrier_value(removed.origin, removed.carrier, removed.value),
-        );
-        self.schedule_owner_reap(owner);
-        resume_first_panic(first_panic);
-    }
-
-    fn schedule_owner_reap(&self, owner: OwnerId) {
         let mut pending = self.pending_owner_reaps.borrow_mut();
-        if !pending.contains(&owner) {
-            pending.push(owner);
+        if let Some(close) = pending.iter_mut().find(|close| close.owner == owner) {
+            close.entities.push(removed);
+        } else {
+            pending.push(PendingOwnerClose {
+                owner,
+                entities: vec![removed],
+            });
         }
         drop(pending);
         self.reap_pending_owner_closures();
     }
 
     pub(crate) fn reap_pending_owner_closures(&self) {
-        let pending = self.pending_owner_reaps.take();
-        let mut blocked = Vec::new();
-        for owner in pending {
-            let closing_order = { self.owners.borrow().closing_subtree_postorder(owner) };
-            let order = match closing_order {
-                Ok(order) => order,
-                Err(OwnerError::Stale { .. } | OwnerError::Poisoned { .. }) => continue,
-                Err(_) => {
-                    self.owners.borrow_mut().poison(owner);
-                    continue;
-                }
-            };
-            let has_carriers = {
-                let census = self.census.borrow();
-                order.iter().any(|candidate| census.has_owner(*candidate))
-            };
-            if has_carriers {
-                blocked.push(owner);
-                continue;
+        self.reap_pending_owner_closures_inner(false);
+    }
+
+    fn reap_pending_owner_closures_after_async_reap(&self) {
+        self.reap_pending_owner_closures_inner(true);
+    }
+
+    fn reap_pending_owner_closures_inner(&self, mut async_reaped: bool) {
+        match self.owner_reap_state.get() {
+            OwnerReapState::Idle if self.pending_owner_reaps.borrow().is_empty() => return,
+            OwnerReapState::Idle => self.owner_reap_state.set(OwnerReapState::Reaping),
+            OwnerReapState::Reaping | OwnerReapState::RerunRequested => {
+                self.owner_reap_state.set(OwnerReapState::RerunRequested);
+                return;
             }
-            if self.owners.borrow_mut().finish_close_order(&order).is_err() {
-                self.owners.borrow_mut().poison(owner);
+        }
+        let _guard = OwnerReapGuard {
+            state: &self.owner_reap_state,
+        };
+        let mut first_panic = None;
+
+        loop {
+            if async_reaped {
+                async_reaped = false;
+            } else {
+                let async_reap =
+                    catch_unwind(AssertUnwindSafe(|| self.reap_acknowledged_async_work()));
+                if let Err(panic) = async_reap {
+                    remember_first_panic(&mut first_panic, Some(panic));
+                }
+            }
+
+            let pending = self.pending_owner_reaps.take();
+            let mut blocked = Vec::new();
+            for mut close in pending {
+                let owner = close.owner;
+                let order = match self.owners.borrow().closing_subtree_postorder(owner) {
+                    Ok(order) => order,
+                    Err(OwnerError::Stale { .. }) if close.entities.is_empty() => continue,
+                    Err(OwnerError::Stale { .. } | OwnerError::Poisoned { .. }) => {
+                        std::mem::forget(close);
+                        continue;
+                    }
+                    Err(_) => {
+                        self.owners.borrow_mut().poison(owner);
+                        std::mem::forget(close);
+                        continue;
+                    }
+                };
+                let poll = self.task_groups.borrow_mut().poll(
+                    owner,
+                    &order,
+                    &self.tasks.borrow(),
+                    &self.subscriptions.borrow(),
+                );
+                let proof = match poll {
+                    QuiescencePoll::Ready(proof) => proof,
+                    QuiescencePoll::Pending => {
+                        blocked.push(close);
+                        continue;
+                    }
+                    QuiescencePoll::TimedOut(reason) => {
+                        self.request_restart(reason);
+                        blocked.push(close);
+                        continue;
+                    }
+                };
+                let finished = catch_unwind(AssertUnwindSafe(|| {
+                    self.finish_owner_close(owner, proof, &mut close.entities)
+                }));
+                match finished {
+                    Ok(Ok(())) => {}
+                    Ok(Err(
+                        OwnerError::ActiveCarriers { .. }
+                        | OwnerError::BusyCode { .. }
+                        | OwnerError::QuiescencePending { .. },
+                    )) => blocked.push(close),
+                    Ok(Err(_)) => {
+                        self.owners.borrow_mut().poison(owner);
+                        std::mem::forget(close);
+                    }
+                    Err(panic) => {
+                        self.owners.borrow_mut().poison(owner);
+                        self.request_restart(RuntimeRestartReason::AsyncWorkAccounting { owner });
+                        if !close.entities.is_empty() {
+                            std::mem::forget(close);
+                        }
+                        remember_first_panic(&mut first_panic, Some(panic));
+                    }
+                }
+            }
+
+            let mut pending = self.pending_owner_reaps.borrow_mut();
+            for mut close in blocked {
+                if let Some(existing) = pending
+                    .iter_mut()
+                    .find(|existing| existing.owner == close.owner)
+                {
+                    existing.entities.append(&mut close.entities);
+                } else {
+                    pending.push(close);
+                }
+            }
+            drop(pending);
+
+            if self.owner_reap_state.replace(OwnerReapState::Reaping)
+                != OwnerReapState::RerunRequested
+            {
+                break;
             }
         }
 
-        let mut pending = self.pending_owner_reaps.borrow_mut();
-        for owner in blocked {
-            if !pending.contains(&owner) {
-                pending.push(owner);
-            }
-        }
+        resume_first_panic(first_panic);
     }
 
     fn validate_handler_origin(&self, handler: HandlerId) -> Result<(), HandlerError> {
@@ -1308,6 +1825,50 @@ impl RuntimeInner {
     fn shutdown(&mut self) -> Option<PanicPayload> {
         let fallback_owner_order = self.owners.get_mut().begin_shutdown();
         let mut first_panic = None;
+        let mut unacknowledged_async_work = false;
+
+        let task_records = self.tasks.get_mut().remove_all();
+        for record in &task_records {
+            record.cancel();
+        }
+        for record in task_records {
+            if record.is_quarantined()
+                || !matches!(
+                    record.status(),
+                    TaskStatus::Completed
+                        | TaskStatus::Cancelled
+                        | TaskStatus::Panicked
+                        | TaskStatus::Aborted
+                )
+            {
+                unacknowledged_async_work = true;
+                std::mem::forget(record);
+            } else {
+                remember_first_panic(&mut first_panic, self.drop_task_record(record));
+            }
+        }
+
+        let subscription_records = self.subscriptions.get_mut().remove_all();
+        for record in &subscription_records {
+            record.cancel();
+        }
+        for record in subscription_records {
+            if record.is_quiescent() {
+                remember_first_panic(&mut first_panic, self.drop_subscription_record(record));
+            } else {
+                unacknowledged_async_work = true;
+                std::mem::forget(record);
+            }
+        }
+
+        let mut pending_entities = Vec::new();
+        for mut close in std::mem::take(self.pending_owner_reaps.get_mut()) {
+            if unacknowledged_async_work {
+                std::mem::forget(close);
+            } else {
+                pending_entities.append(&mut close.entities);
+            }
+        }
 
         let (scope_order, scope_owner_pairs) = {
             let arena = self.resource_scopes.get_mut();
@@ -1378,7 +1939,8 @@ impl RuntimeInner {
             &mut first_panic,
         );
 
-        let entities = self.entities.get_mut().remove_all();
+        let mut entities = self.entities.get_mut().remove_all();
+        entities.append(&mut pending_entities);
         for entity in entities {
             remember_first_panic(
                 &mut first_panic,
@@ -1413,9 +1975,52 @@ fn remember_first_panic(first: &mut Option<PanicPayload>, candidate: Option<Pani
 }
 
 fn resume_first_panic(panic: Option<PanicPayload>) {
-    if let Some(panic) = panic
-        && !std::thread::panicking()
-    {
-        resume_unwind(panic);
+    if let Some(panic) = panic {
+        if std::thread::panicking() {
+            std::mem::forget(panic);
+        } else {
+            resume_unwind(panic);
+        }
+    }
+}
+
+#[cfg(test)]
+mod panic_tests {
+    use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::resume_first_panic;
+
+    struct PanicPayloadBomb(Arc<AtomicUsize>);
+
+    impl Drop for PanicPayloadBomb {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    struct ResumePanicOnDrop(Arc<AtomicUsize>);
+
+    impl Drop for ResumePanicOnDrop {
+        fn drop(&mut self) {
+            resume_first_panic(Some(Box::new(PanicPayloadBomb(self.0.clone()))));
+        }
+    }
+
+    #[test]
+    fn secondary_panic_payload_is_forgotten_during_unwinding() {
+        let payload_drops = Arc::new(AtomicUsize::new(0));
+
+        let primary = catch_unwind(AssertUnwindSafe({
+            let payload_drops = payload_drops.clone();
+            move || {
+                let _guard = ResumePanicOnDrop(payload_drops);
+                panic_any("primary panic");
+            }
+        }));
+
+        assert!(primary.is_err());
+        assert_eq!(payload_drops.load(Ordering::SeqCst), 0);
     }
 }

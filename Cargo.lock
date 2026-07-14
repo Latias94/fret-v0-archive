@@ -3190,7 +3190,6 @@ dependencies = [
  "fret-app",
  "fret-chart",
  "fret-core",
- "fret-executor",
  "fret-icons",
  "fret-icons-lucide",
  "fret-mechanism-harness",

@@ -136,7 +136,9 @@ impl DesktopDispatcher {
     }
 }
 
-impl Dispatcher for DesktopDispatcherInner {
+// SAFETY: The desktop dispatcher, event-loop proxy, timer thread, and queue drop paths are
+// process-lifetime host code; submitted Runnables remain intact until direct execution or drop.
+unsafe impl Dispatcher for DesktopDispatcherInner {
     fn dispatch_on_main_thread(&self, task: Runnable) {
         if !self.alive.load(Ordering::SeqCst) {
             return;

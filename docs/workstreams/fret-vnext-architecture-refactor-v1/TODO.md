@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-13
+Last updated: 2026-07-14
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -14,7 +14,7 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
 - [x] **U3 - Establish concrete runtime and epoch ownership**
 - [x] **U4 - Implement scoped Resources**
 - [x] **U5 - Implement transactional Extensions**
-- [ ] **U6 - Make Task and Subscription quiescent**
+- [x] **U6 - Make Task and Subscription quiescent**
 - [ ] **U7 - Remove UiHost propagation and merge UI integration**
 - [ ] **U8 - Land the sole View/RenderOnce/IntoElement path**
 - [ ] **U9 - Make retained products code-free and scan-free**
@@ -37,10 +37,11 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
 
 ## Current slice
 
-- Implement U6 owner-bound Task and Subscription handles over the portable runtime execution inbox.
-- Add cancellation acknowledgement, stale-completion rejection, TaskGroup ownership, and a bounded
-  quiescence proof; a non-cooperative deadline must request restart without invoking a patch engine.
-- Keep external executor/query adapters behind the portable lifecycle contract and reject detached
-  patch-domain work at the source boundary.
-- Close U6 with cancellation/race characterization, runtime and executor tests, stale-origin gates,
-  ADR/alignment evidence, boundary/surface checks, formatting, clippy, and cumulative runtime gates.
+- Implement U7's concrete `fret-runtime`/`fret-ui` integration boundary without propagating a
+  replaceable application-container trait through UI types.
+- Move accessibility action convergence into `fret-ui` and preserve event, command, effect, timer,
+  drag, observation, focus, layout, semantics, transform, paint-cache, and view-cache outcomes.
+- Prove native-free and renderer-free profiles, remove retained-tree and element-context host
+  parameters from the vNext path, and prevent new consumers of the old integration bridge package.
+- Keep the old bridge isolated for unmigrated consumers until U23; do not mix U7 with new interaction
+  policy, authoring-language work from U8, renderer ownership, or physical old-crate deletion.
